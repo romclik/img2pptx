@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>img2pptx – turn a picture into a slide made of squares</title>
+<meta name="description" content="Turn any image into a PowerPoint slide made of colored squares. Live preview, background removal, runs entirely in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #eceff3;
+    --panel: #ffffff;
+    --ink: #1c2633;
+    --muted: #5a6779;
+    --line: #d3dae3;
+    --accent: #2754de;
+    --accent-ink: #ffffff;
+    --accent-soft: #e3eaff;
+    --warn: #9a5b00;
+    --err: #b3261e;
+    --check-a: #ffffff;
+    --check-b: #dfe4ea;
+    --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-head: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #11161c;
+      --panel: #1a212a;
+      --ink: #e7ebf1;
+      --muted: #98a4b4;
+      --line: #2c3743;
+      --accent: #7b9bff;
+      --accent-ink: #0d1530;
+      --accent-soft: #232f55;
+      --warn: #e0a64a;
+      --err: #ff8a80;
+      --check-a: #2a323c;
+      --check-b: #222a33;
+    }
+  }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 15px/1.5 var(--font-body);
+  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 56px; }
+
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 24px; }
+  h1 {
+    margin: 0;
+    font: 800 clamp(30px, 4.2vw, 46px)/1.02 var(--font-head);
+    letter-spacing: -0.02em;
+  }
+  .sub { margin: 8px 0 0; color: var(--muted); max-width: 52ch; }
+  .privacy { margin: 0; color: var(--muted); font-size: 13.5px; max-width: 34ch; text-align: right; }
+
+  .app { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
+
+  .controls {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 4px 20px 20px;
+    position: sticky; top: 16px;
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+  }
+  .group { padding: 18px 0; border-bottom: 1px solid var(--line); }
+  .group:last-of-type { border-bottom: 0; }
+  .group h2 { margin: 0 0 12px; font: 700 15px/1.2 var(--font-head); letter-spacing: 0.005em; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .row label { font-weight: 500; }
+  .val { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .hint { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .field + .field { margin-top: 16px; }
+
+  input[type=range] { width: 100%; margin: 8px 0 0; accent-color: var(--accent); height: 22px; }
+
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .track { width: 40px; height: 22px; border-radius: 11px; background: var(--line); position: relative; flex: none; transition: background .15s; }
+  .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+  .switch input:checked + .track { background: var(--accent); }
+  .switch input:checked + .track::after { transform: translateX(18px); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .methods { display: grid; gap: 8px; margin-top: 14px; }
+  .method { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .method input { position: absolute; opacity: 0; }
+  .method b { display: block; font-weight: 600; }
+  .method span { display: block; color: var(--muted); font-size: 13px; }
+  .method:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .method:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .bgstatus { margin: 12px 0 0; font-size: 13px; color: var(--muted); min-height: 1.5em; }
+  .bgstatus.err { color: var(--err); }
+  progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent); }
+
+  .check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  input[type=color] { width: 44px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
+    padding: 9px 16px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; filter: none; }
+  .btn.small { padding: 6px 12px; font-size: 13.5px; }
+
+  /* ---- stage ---- */
+  .stage-wrap { min-width: 0; }
+  .drop {
+    border: 2px dashed var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    min-height: 480px;
+    display: grid; place-items: center;
+    text-align: center;
+    padding: 32px;
+    transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop h2 { margin: 0 0 6px; font: 700 clamp(22px, 2.6vw, 30px)/1.15 var(--font-head); letter-spacing: -0.01em; }
+  .drop p { margin: 0 0 20px; color: var(--muted); }
+  .drop .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .drop .tiles { display: grid; grid-template-columns: repeat(8, 14px); gap: 2px; justify-content: center; margin: 0 auto 22px; }
+  .drop .tiles i { width: 14px; height: 14px; display: block; }
+
+  .stage { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  figure { margin: 0; min-width: 0; }
+  .cap { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; margin-bottom: 8px; }
+  .cap b { font: 700 15px/1.2 var(--font-head); }
+  .cap small { color: var(--muted); font-size: 13px; }
+  .frame { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .frame canvas { display: block; width: 100%; height: auto; border-radius: 4px; }
+  .frame.checker canvas {
+    background-color: var(--check-a);
+    background-image:
+      linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%),
+      linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 8px 8px;
+  }
+  #mosaicCv { image-rendering: pixelated; }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+  .seg label { position: relative; padding: 5px 12px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .seg label:has(input:checked) { background: var(--accent); color: var(--accent-ink); }
+  .seg label:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+  .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  .bar {
+    margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+  }
+  .stats { display: flex; gap: 8px 28px; flex-wrap: wrap; margin: 0; }
+  .stats div { min-width: 0; }
+  .stats dt { color: var(--muted); font-size: 13px; }
+  .stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .warn { color: var(--warn); font-size: 13.5px; margin: 10px 0 0; }
+  .dl { display: flex; align-items: center; gap: 12px; }
+  .dlmsg { color: var(--muted); font-size: 13.5px; }
+
+  footer { margin-top: 36px; color: var(--muted); font-size: 13px; max-width: 80ch; }
+  footer a { color: inherit; }
+
+  @media (max-width: 1020px) {
+    .app { grid-template-columns: 1fr; }
+    .controls { position: static; max-height: none; order: 2; }
+    .stage-wrap { order: 1; }
+    .privacy { text-align: left; }
+  }
+  @media (max-width: 700px) {
+    .stage { grid-template-columns: 1fr; }
+    .wrap { padding: 20px 14px 40px; }
+    .drop { min-height: 340px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>img2pptx</h1>
+      <p class="sub">Turn a picture into a PowerPoint slide made of colored squares. Similar neighbors merge into rectangles, so the file stays light.</p>
+    </div>
+    <p class="privacy">Your image stays in this browser tab. Nothing is uploaded.</p>
+  </header>
+
+  <div class="app">
+    <aside class="controls" aria-label="Settings">
+      <section class="group">
+        <h2>Image</h2>
+        <div class="row">
+          <span id="fileName" class="hint" style="margin:0">No image yet</span>
+          <button class="btn small" id="changeBtn" type="button">Choose image</button>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Squares</h2>
+        <div class="field">
+          <div class="row"><label for="precision">Squares across the longer side</label><span class="val" id="precisionVal">60</span></div>
+          <input type="range" id="precision" min="10" max="300" step="1" value="60">
+          <p class="hint" id="gridHint">Higher means more detail and more shapes.</p>
+        </div>
+        <div class="field">
+          <div class="row"><label for="colorp">Color matching</label><span class="val" id="colorpVal">80</span></div>
+          <input type="range" id="colorp" min="1" max="100" step="1" value="80">
+          <p class="hint">100 merges only identical colors. Lower values merge similar neighbors into bigger rectangles.</p>
+        </div>
+      </section>
+
+      <section class="group">
+        <label class="switch">
+          <span><b style="font:700 15px/1.2 var(--font-head)">Remove background</b></span>
+          <input type="checkbox" id="rmbg">
+          <span class="track" aria-hidden="true"></span>
+        </label>
+        <div id="rmOptions" hidden>
+          <div class="methods" role="radiogroup" aria-label="Removal method">
+            <label class="method"><input type="radio" name="method" value="accurate" checked>
+              <b>AI, accurate</b><span>Best for photos. Downloads a 176 MB model once; your browser keeps it.</span></label>
+            <label class="method"><input type="radio" name="method" value="fast">
+              <b>AI, fast</b><span>Smaller 44 MB model. Quicker, rougher edges.</span></label>
+            <label class="method"><input type="radio" name="method" value="solid">
+              <b>Solid color</b><span>For plain one-color backgrounds. Instant, no download.</span></label>
+          </div>
+          <div class="field" id="solidField" hidden>
+            <div class="row"><label for="solidTol">Color tolerance</label><span class="val" id="solidTolVal">35</span></div>
+            <input type="range" id="solidTol" min="5" max="120" step="1" value="35">
+            <p class="hint">Raise it if shadows or a gradient are left behind.</p>
+          </div>
+          <div class="field">
+            <div class="row"><label for="edge">Edge strictness</label><span class="val" id="edgeVal">50%</span></div>
+            <input type="range" id="edge" min="10" max="90" step="1" value="50">
+            <p class="hint">How much of an edge square must be subject to be drawn. Lower keeps more.</p>
+          </div>
+          <p class="bgstatus" id="bgStatus" role="status" aria-live="polite"></p>
+          <progress id="bgProgress" max="100" value="0" hidden></progress>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Look</h2>
+        <div class="field">
+          <div class="row"><label for="gap">Gap between squares</label><span class="val" id="gapVal">0%</span></div>
+          <input type="range" id="gap" min="0" max="40" step="1" value="0">
+        </div>
+        <div class="field">
+          <label class="check"><input type="checkbox" id="outline"> Thin white outline on each shape</label>
+        </div>
+        <div class="field row" style="align-items:center">
+          <label for="slideBg">Slide background</label>
+          <input type="color" id="slideBg" value="#ffffff">
+        </div>
+      </section>
+    </aside>
+
+    <main class="stage-wrap">
+      <div class="drop" id="drop">
+        <div>
+          <div class="tiles" id="tiles" aria-hidden="true"></div>
+          <h2>Drop an image here</h2>
+          <p>Or paste one from your clipboard. JPG, PNG, WebP and GIF work.</p>
+          <div class="actions">
+            <button class="btn primary" id="pickBtn" type="button">Choose image</button>
+            <button class="btn" id="sampleBtn" type="button">Try a sample</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="results" hidden>
+        <div class="stage">
+          <figure>
+            <div class="cap">
+              <b>Source</b>
+              <div class="seg" role="radiogroup" aria-label="Source view">
+                <label><input type="radio" name="view" value="original" checked>Original</label>
+                <label><input type="radio" name="view" value="cutout" id="viewCutout" disabled>Cutout</label>
+              </div>
+            </div>
+            <div class="frame" id="srcFrame"><canvas id="srcCv"></canvas></div>
+          </figure>
+          <figure>
+            <div class="cap"><b>Mosaic</b><small>What PowerPoint will show</small></div>
+            <div class="frame"><canvas id="mosaicCv"></canvas></div>
+          </figure>
+        </div>
+        <div class="bar">
+          <dl class="stats" id="stats"></dl>
+          <div class="dl">
+            <span class="dlmsg" id="dlMsg" role="status" aria-live="polite"></span>
+            <button class="btn primary" id="dlBtn" type="button">Download .pptx</button>
+          </div>
+        </div>
+        <p class="warn" id="warn" hidden></p>
+      </div>
+    </main>
+  </div>
+
+  <footer>
+    Background removal runs on your device with the RMBG-1.4 model by BRIA AI (free for non-commercial use), loaded through Transformers.js. Slides are built with PptxGenJS. The first AI run needs an internet connection to fetch the model.
+  </footer>
+</div>
+
+<input type="file" id="file" accept="image/*" hidden>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const WORK_MAX = 1600;             // longest side used for processing
+const SLIDE_LONG_SIDE_IN = 13.333; // widescreen slide width
+const EMU = 914400;
+const TF_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1";
+
+const el = {
+  file: $("file"), drop: $("drop"), results: $("results"), fileName: $("fileName"),
+  precision: $("precision"), precisionVal: $("precisionVal"), gridHint: $("gridHint"),
+  colorp: $("colorp"), colorpVal: $("colorpVal"),
+  rmbg: $("rmbg"), rmOptions: $("rmOptions"), solidField: $("solidField"),
+  solidTol: $("solidTol"), solidTolVal: $("solidTolVal"),
+  edge: $("edge"), edgeVal: $("edgeVal"), bgStatus: $("bgStatus"), bgProgress: $("bgProgress"),
+  gap: $("gap"), gapVal: $("gapVal"), outline: $("outline"), slideBg: $("slideBg"),
+  srcCv: $("srcCv"), srcFrame: $("srcFrame"), mosaicCv: $("mosaicCv"),
+  viewCutout: $("viewCutout"), stats: $("stats"), warn: $("warn"),
+  dlBtn: $("dlBtn"), dlMsg: $("dlMsg"),
+};
+
+const S = {
+  work: null,        // { w, h, canvas, data: ImageData }
+  hasAlpha: false,   // image already has transparency
+  name: "image",
+  alpha: null,       // Uint8ClampedArray (w*h) or null
+  masks: {},         // cache: key -> alpha array
+  token: 0,
+  grid: null,        // { cols, rows, rects }
+  view: "original",
+};
+
+/* ------------------------------------------------------------ empty state tiles */
+(function tiles() {
+  const pal = ["#2754de", "#f2b705", "#e4572e", "#2aa876", "#7b5cd6", "#1c2633", "#8fb4ff", "#f6d77a"];
+  const box = $("tiles");
+  let html = "";
+  for (let i = 0; i < 32; i++) {
+    const c = pal[(i * 5 + (i >> 3) * 3) % pal.length];
+    html += `<i style="background:${c};opacity:${0.35 + ((i * 37) % 65) / 100}"></i>`;
+  }
+  box.innerHTML = html;
+})();
+
+/* ------------------------------------------------------------------ loading */
+function pickFile() { el.file.click(); }
+$("pickBtn").addEventListener("click", pickFile);
+$("changeBtn").addEventListener("click", pickFile);
+el.file.addEventListener("change", () => { if (el.file.files[0]) loadBlob(el.file.files[0], el.file.files[0].name); el.file.value = ""; });
+
+["dragenter", "dragover"].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); el.drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); el.drop.classList.remove("over"); }));
+window.addEventListener("drop", (e) => {
+  const f = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/")) || e.dataTransfer?.files?.[0];
+  if (f) loadBlob(f, f.name);
+});
+window.addEventListener("paste", (e) => {
+  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+  if (item) loadBlob(item.getAsFile(), "pasted-image");
+});
+
+$("sampleBtn").addEventListener("click", async () => {
+  const c = document.createElement("canvas");
+  c.width = 960; c.height = 640;
+  const x = c.getContext("2d");
+  const sky = x.createLinearGradient(0, 0, 0, 430);
+  sky.addColorStop(0, "#3f7de0"); sky.addColorStop(1, "#bfe0f0");
+  x.fillStyle = sky; x.fillRect(0, 0, 960, 640);
+  x.fillStyle = "#ffd23f"; x.beginPath(); x.arc(740, 150, 80, 0, 7); x.fill();
+  x.fillStyle = "#6b5a4d"; x.beginPath(); x.moveTo(60, 440); x.lineTo(330, 140); x.lineTo(610, 440); x.fill();
+  x.fillStyle = "#f4f6f8"; x.beginPath(); x.moveTo(330, 140); x.lineTo(268, 213); x.lineTo(310, 200); x.lineTo(335, 228); x.lineTo(372, 196); x.lineTo(398, 215); x.fill();
+  x.fillStyle = "#4f8a4b"; x.beginPath(); x.moveTo(0, 470); x.quadraticCurveTo(300, 380, 600, 450); x.quadraticCurveTo(800, 490, 960, 430); x.lineTo(960, 640); x.lineTo(0, 640); x.fill();
+  x.fillStyle = "#3a6f3d"; x.fillRect(0, 560, 960, 80);
+  x.fillStyle = "#c8553d"; x.fillRect(700, 400, 110, 80); x.fillStyle = "#7a2f23"; x.beginPath(); x.moveTo(690, 400); x.lineTo(755, 345); x.lineTo(820, 400); x.fill();
+  x.fillStyle = "#ffe9a8"; x.fillRect(740, 425, 24, 30);
+  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+  loadBlob(blob, "sample");
+});
+
+async function loadBlob(blob, name) {
+  let bmp;
+  try {
+    bmp = await createImageBitmap(blob);
+  } catch (err) {
+    alert("This browser can't open that file. Use a JPG, PNG, WebP or GIF. For HEIC photos, export a JPG first.");
+    return;
+  }
+  const token = ++S.token;
+  const scale = Math.min(1, WORK_MAX / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * scale));
+  const h = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h);
+  let hasAlpha = false;
+  for (let i = 3; i < data.data.length; i += 4 * 7) { if (data.data[i] < 250) { hasAlpha = true; break; } }
+  S.work = { w, h, canvas, data };
+  S.hasAlpha = hasAlpha;
+  S.name = (name || "image").replace(/\.[^.]+$/, "") || "image";
+  S.alpha = null; S.masks = {};
+  S.view = "original";
+  document.querySelector('input[name=view][value=original]').checked = true;
+  el.fileName.textContent = name || "image";
+  el.drop.hidden = true; el.results.hidden = false;
+  el.dlMsg.textContent = "";
+  await refreshMask(token);
+  schedule();
+}
+
+/* --------------------------------------------------------- background masks */
+function methodValue() { return document.querySelector("input[name=method]:checked").value; }
+function setStatus(msg, isErr = false) { el.bgStatus.textContent = msg; el.bgStatus.classList.toggle("err", isErr); }
+
+async function refreshMask(token = S.token) {
+  if (!S.work) return;
+  el.viewCutout.disabled = true;
+  if (!el.rmbg.checked) { S.alpha = null; setStatus(""); el.bgProgress.hidden = true; if (S.view === "cutout") S.view = "original"; document.querySelector("input[name=view][value=original]").checked = true; drawSource(); return; }
+
+  if (S.hasAlpha) {
+    const px = S.work.data.data, n = S.work.w * S.work.h, a = new Uint8ClampedArray(n);
+    for (let i = 0; i < n; i++) a[i] = px[i * 4 + 3];
+    S.alpha = a;
+    setStatus("This image already has a transparent background, so that is used.");
+  } else {
+    const m = methodValue();
+    try {
+      if (m === "solid") {
+        const key = "solid:" + el.solidTol.value;
+        S.masks[key] = S.masks[key] || solidMask(+el.solidTol.value);
+        S.alpha = S.masks[key];
+        setStatus("Removed the background by flood-filling in from the edges.");
+      } else {
+        if (!S.masks[m]) {
+          setStatus("Preparing the model…");
+          el.bgProgress.hidden = false; el.bgProgress.value = 0;
+          const result = await aiMask(m, token);
+          if (token !== S.token) return;
+          S.masks[m] = result;
+        }
+        S.alpha = S.masks[m];
+        setStatus("Subject found. Check the Cutout view to see how clean the edges are.");
+      }
+    } catch (err) {
+      console.error(err);
+      if (token !== S.token) return;
+      S.alpha = null;
+      setStatus("Couldn't run the AI model (" + (err && err.message ? err.message : "unknown error") + "). Check your internet connection and try again, or use Solid color.", true);
+    } finally {
+      el.bgProgress.hidden = true;
+    }
+  }
+  if (token !== S.token) return;
+  el.viewCutout.disabled = !S.alpha;
+  drawSource();
+}
+
+/* flood fill in from the border; for plain one-color backgrounds */
+function solidMask(tol) {
+  const { w, h, canvas } = S.work;
+  const sc = Math.min(1, 600 / Math.max(w, h));
+  const sw = Math.max(1, Math.round(w * sc)), sh = Math.max(1, Math.round(h * sc));
+  const c = document.createElement("canvas"); c.width = sw; c.height = sh;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.imageSmoothingQuality = "high";
+  x.drawImage(canvas, 0, 0, sw, sh);
+  const d = x.getImageData(0, 0, sw, sh).data;
+
+  const med = (arr) => { arr.sort((a, b) => a - b); return arr[arr.length >> 1]; };
+  const br = [], bgc = [], bb = [];
+  const addB = (px, py) => { const i = (py * sw + px) * 4; br.push(d[i]); bgc.push(d[i + 1]); bb.push(d[i + 2]); };
+  for (let i = 0; i < sw; i++) { addB(i, 0); addB(i, sh - 1); }
+  for (let j = 0; j < sh; j++) { addB(0, j); addB(sw - 1, j); }
+  const R = med(br), G = med(bgc), B = med(bb);
+  const t2 = tol * tol;
+
+  const close = new Uint8Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) {
+    const dr = d[i * 4] - R, dg = d[i * 4 + 1] - G, db = d[i * 4 + 2] - B;
+    close[i] = dr * dr + dg * dg + db * db <= t2 ? 1 : 0;
+  }
+  const seen = new Uint8Array(sw * sh);
+  const q = new Int32Array(sw * sh);
+  let head = 0, tail = 0;
+  const push = (p) => { if (close[p] && !seen[p]) { seen[p] = 1; q[tail++] = p; } };
+  for (let i = 0; i < sw; i++) { push(i); push((sh - 1) * sw + i); }
+  for (let j = 0; j < sh; j++) { push(j * sw); push(j * sw + sw - 1); }
+  while (head < tail) {
+    const p = q[head++], px = p % sw, py = (p / sw) | 0;
+    if (py > 0) push(p - sw);
+    if (py < sh - 1) push(p + sw);
+    if (px > 0) push(p - 1);
+    if (px < sw - 1) push(p + 1);
+  }
+  const small = x.createImageData(sw, sh);
+  for (let i = 0; i < sw * sh; i++) small.data[i * 4 + 3] = seen[i] ? 0 : 255;
+  const c2 = document.createElement("canvas"); c2.width = sw; c2.height = sh;
+  c2.getContext("2d").putImageData(small, 0, 0);
+  const c3 = document.createElement("canvas"); c3.width = w; c3.height = h;
+  const x3 = c3.getContext("2d", { willReadFrequently: true });
+  x3.imageSmoothingEnabled = true; x3.imageSmoothingQuality = "high";
+  x3.drawImage(c2, 0, 0, w, h);
+  const full = x3.getImageData(0, 0, w, h).data;
+  const alpha = new Uint8ClampedArray(w * h);
+  for (let i = 0; i < w * h; i++) alpha[i] = full[i * 4 + 3];
+  return alpha;
+}
+
+/* AI segmentation with RMBG-1.4 through Transformers.js */
+const models = {};
+async function getModel(kind, onProgress) {
+  if (models[kind]) return models[kind];
+  const tf = await import(TF_URL);
+  const { AutoModel, AutoProcessor, env } = tf;
+  env.allowLocalModels = false;
+  const files = {};
+  const progress_callback = (p) => {
+    if (p.status === "progress" && p.total) {
+      files[p.file] = { loaded: p.loaded, total: p.total };
+      let l = 0, t = 0;
+      for (const f of Object.values(files)) { l += f.loaded; t += f.total; }
+      onProgress(Math.round((100 * l) / t), `Downloading the model… ${Math.round(l / 1048576)} of ${Math.round(t / 1048576)} MB`);
+    }
+  };
+  const dtype = kind === "fast" ? "q8" : "fp32";
+  const base = { config: { model_type: "custom" }, dtype, progress_callback };
+  let model;
+  if (kind === "accurate" && navigator.gpu) {
+    try { model = await AutoModel.from_pretrained("briaai/RMBG-1.4", { ...base, device: "webgpu" }); }
+    catch (e) { console.warn("WebGPU unavailable, using WASM", e); }
+  }
+  if (!model) model = await AutoModel.from_pretrained("briaai/RMBG-1.4", base);
+  const processor = await AutoProcessor.from_pretrained("briaai/RMBG-1.4", {
+    config: {
+      do_normalize: true, do_pad: false, do_rescale: true, do_resize: true,
+      image_mean: [0.5, 0.5, 0.5], feature_extractor_type: "ImageFeatureExtractor",
+      image_std: [1, 1, 1], resample: 2, rescale_factor: 0.00392156862745098,
+      size: { width: 1024, height: 1024 },
+    },
+  });
+  return (models[kind] = { tf, model, processor });
+}
+
+async function aiMask(kind, token) {
+  const { tf, model, processor } = await getModel(kind, (pct, msg) => {
+    if (token !== S.token) return;
+    el.bgProgress.value = pct; setStatus(msg);
+  });
+  if (token !== S.token) return null;
+  el.bgProgress.removeAttribute("value");
+  setStatus("Finding the subject… this can take up to a minute on slower devices.");
+  const { RawImage } = tf;
+  const blob = await new Promise((r) => S.work.canvas.toBlob(r, "image/png"));
+  const image = await RawImage.fromBlob(blob);
+  const { pixel_values } = await processor(image);
+  const { output } = await model({ input: pixel_values });
+  const mask = await RawImage.fromTensor(output[0].mul(255).to("uint8")).resize(image.width, image.height);
+  return new Uint8ClampedArray(mask.data);
+}
+
+/* ---------------------------------------------------------------- the mosaic */
+function gridSize() {
+  const p = +el.precision.value, { w, h } = S.work;
+  return w >= h ? { cols: p, rows: Math.max(1, Math.round((p * h) / w)) }
+                : { rows: p, cols: Math.max(1, Math.round((p * w) / h)) };
+}
+
+function hexToRgb(hex) { return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); }
+
+function computeCells(cols, rows) {
+  const { w, h, data } = S.work, px = data.data;
+  const n = cols * rows;
+  const sr = new Float64Array(n), sg = new Float64Array(n), sb = new Float64Array(n);
+  const ws = new Float64Array(n), cnt = new Uint32Array(n);
+  const colIdx = new Uint16Array(w), rowIdx = new Uint16Array(h);
+  for (let x = 0; x < w; x++) colIdx[x] = Math.min(cols - 1, Math.floor((x * cols) / w));
+  for (let y = 0; y < h; y++) rowIdx[y] = Math.min(rows - 1, Math.floor((y * rows) / h));
+  const removing = el.rmbg.checked && S.alpha;
+  const [bR, bG, bB] = hexToRgb(el.slideBg.value);
+  const alpha = S.alpha;
+
+  for (let y = 0; y < h; y++) {
+    const rowBase = rowIdx[y] * cols;
+    for (let x = 0; x < w; x++) {
+      const ci = rowBase + colIdx[x], p = y * w + x, i = p * 4;
+      cnt[ci]++;
+      if (removing) {
+        const a = alpha[p] / 255;
+        sr[ci] += px[i] * a; sg[ci] += px[i + 1] * a; sb[ci] += px[i + 2] * a; ws[ci] += a;
+      } else {
+        const a = px[i + 3] / 255;
+        sr[ci] += px[i] * a + bR * (1 - a); sg[ci] += px[i + 1] * a + bG * (1 - a); sb[ci] += px[i + 2] * a + bB * (1 - a);
+        ws[ci] += 1;
+      }
+    }
+  }
+  const thr = +el.edge.value / 100;
+  const R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n), valid = new Uint8Array(n);
+  let filled = 0;
+  for (let i = 0; i < n; i++) {
+    if (ws[i] > 0 && (!removing || ws[i] / cnt[i] >= thr)) {
+      R[i] = Math.round(sr[i] / ws[i]); G[i] = Math.round(sg[i] / ws[i]); B[i] = Math.round(sb[i] / ws[i]);
+      valid[i] = 1; filled++;
+    }
+  }
+  return { R, G, B, valid, filled };
+}
+
+function mergeCells(cells, cols, rows, colorPrecision) {
+  const { R, G, B, valid } = cells;
+  const tol = (100 - colorPrecision) * 1.2, t2 = tol * tol;
+  const used = new Uint8Array(cols * rows);
+  for (let i = 0; i < used.length; i++) used[i] = valid[i] ? 0 : 1;
+  const near = (i, j) => { const a = R[i] - R[j], b = G[i] - G[j], c = B[i] - B[j]; return a * a + b * b + c * c <= t2; };
+  const rects = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const s = r * cols + c;
+      if (used[s]) continue;
+      let w = 1;
+      while (c + w < cols && !used[s + w] && near(s + w, s)) w++;
+      let h = 1;
+      outer: while (r + h < rows) {
+        const base = (r + h) * cols;
+        for (let cc = c; cc < c + w; cc++) { if (used[base + cc] || !near(base + cc, s)) break outer; }
+        h++;
+      }
+      let tr = 0, tg = 0, tb = 0;
+      for (let rr = r; rr < r + h; rr++) for (let cc = c; cc < c + w; cc++) {
+        const k = rr * cols + cc; used[k] = 1; tr += R[k]; tg += G[k]; tb += B[k];
+      }
+      const n = w * h;
+      rects.push([c, r, w, h, Math.round(tr / n), Math.round(tg / n), Math.round(tb / n)]);
+    }
+  }
+  return rects;
+}
+
+let pending = false;
+function schedule() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; update(); });
+}
+
+function update() {
+  if (!S.work) return;
+  const { cols, rows } = gridSize();
+  el.precisionVal.textContent = el.precision.value;
+  el.gridHint.textContent = `${cols} × ${rows} = ${(cols * rows).toLocaleString()} squares. Higher means more detail and more shapes.`;
+  el.colorpVal.textContent = el.colorp.value;
+  el.gapVal.textContent = el.gap.value + "%";
+  el.edgeVal.textContent = el.edge.value + "%";
+  el.solidTolVal.textContent = el.solidTol.value;
+
+  const cells = computeCells(cols, rows);
+  const rects = mergeCells(cells, cols, rows, +el.colorp.value);
+  S.grid = { cols, rows, rects, filled: cells.filled };
+  drawMosaic();
+  drawStats();
+}
+
+function drawMosaic() {
+  const { cols, rows, rects } = S.grid;
+  const s = Math.max(3, Math.ceil(1100 / Math.max(cols, rows)));
+  const cv = el.mosaicCv;
+  cv.width = cols * s; cv.height = rows * s;
+  const x = cv.getContext("2d");
+  x.fillStyle = el.slideBg.value; x.fillRect(0, 0, cv.width, cv.height);
+  const gap = +el.gap.value / 100, inset = (s * gap) / 2;
+  const outline = el.outline.checked;
+  x.lineWidth = Math.max(0.5, s * 0.03); x.strokeStyle = "#fff";
+  for (const [c, r, w, h, R, G, B] of rects) {
+    x.fillStyle = `rgb(${R},${G},${B})`;
+    const px = c * s + inset, py = r * s + inset, pw = w * s - 2 * inset, ph = h * s - 2 * inset;
+    x.fillRect(px, py, pw, ph);
+    if (outline) x.strokeRect(px, py, pw, ph);
+  }
+}
+
+function drawStats() {
+  const { cols, rows, rects, filled } = S.grid;
+  const total = cols * rows;
+  const fewer = 100 - Math.round((100 * rects.length) / Math.max(1, filled || total));
+  const items = [
+    ["Grid", `${cols} × ${rows} (${total.toLocaleString()} squares)`],
+    ["Shapes in the file", `${rects.length.toLocaleString()} (${fewer}% fewer)`],
+  ];
+  if (el.rmbg.checked && S.alpha) {
+    const removed = total - filled;
+    items.push(["Background removed", `${Math.round((100 * removed) / total)}% of squares`]);
+  }
+  el.stats.innerHTML = items.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  if (rects.length > 15000) {
+    el.warn.hidden = false;
+    el.warn.textContent = "That's a lot of shapes. PowerPoint may open it slowly. Lower the squares or the color matching.";
+  } else el.warn.hidden = true;
+}
+
+/* ------------------------------------------------------------- source panel */
+function drawSource() {
+  if (!S.work) return;
+  const { w, h, canvas, data } = S.work;
+  const cv = el.srcCv;
+  cv.width = w; cv.height = h;
+  const x = cv.getContext("2d");
+  const cut = S.view === "cutout" && S.alpha;
+  el.srcFrame.classList.toggle("checker", !!cut || (S.hasAlpha && S.view === "original"));
+  if (cut) {
+    const copy = new ImageData(new Uint8ClampedArray(data.data), w, h);
+    for (let i = 0; i < w * h; i++) copy.data[i * 4 + 3] = S.alpha[i];
+    x.putImageData(copy, 0, 0);
+  } else {
+    x.clearRect(0, 0, w, h);
+    x.drawImage(canvas, 0, 0);
+  }
+}
+function setView(v) {
+  S.view = v;
+  document.querySelector(`input[name=view][value=${v}]`).checked = true;
+  drawSource();
+}
+document.querySelectorAll("input[name=view]").forEach((r) => r.addEventListener("change", () => setView(r.value)));
+
+/* ----------------------------------------------------------------- controls */
+["precision", "colorp", "gap", "edge", "slideBg"].forEach((id) => el[id].addEventListener("input", schedule));
+el.outline.addEventListener("change", schedule);
+
+el.rmbg.addEventListener("change", async () => {
+  el.rmOptions.hidden = !el.rmbg.checked;
+  await refreshMask(); schedule();
+  if (S.alpha && el.rmbg.checked) setView("cutout");
+});
+document.querySelectorAll("input[name=method]").forEach((r) => r.addEventListener("change", async () => {
+  el.solidField.hidden = methodValue() !== "solid";
+  await refreshMask(); schedule();
+  if (S.alpha && el.rmbg.checked) setView("cutout");
+}));
+let solidTimer;
+el.solidTol.addEventListener("input", () => {
+  el.solidTolVal.textContent = el.solidTol.value;
+  clearTimeout(solidTimer);
+  solidTimer = setTimeout(async () => { await refreshMask(); schedule(); }, 120);
+});
+
+/* ------------------------------------------------------------------ download */
+el.dlBtn.addEventListener("click", async () => {
+  if (!S.grid) return;
+  if (typeof PptxGenJS === "undefined") { el.dlMsg.textContent = "The PowerPoint library didn't load. Check your connection and reload."; return; }
+  el.dlBtn.disabled = true; el.dlMsg.textContent = "Building…";
+  await new Promise((r) => setTimeout(r, 30));
+  try {
+    const { cols, rows, rects } = S.grid;
+    // pick a cell size that is a whole number of EMU so neighbors tile with no hairlines
+    const cellEmu = Math.floor((SLIDE_LONG_SIDE_IN * EMU) / Math.max(cols, rows));
+    const cell = cellEmu / EMU;
+    const pptx = new PptxGenJS();
+    pptx.defineLayout({ name: "MOSAIC", width: cell * cols, height: cell * rows });
+    pptx.layout = "MOSAIC";
+    pptx.title = "img2pptx mosaic";
+    const slide = pptx.addSlide();
+    slide.background = { color: el.slideBg.value.slice(1).toUpperCase() };
+    const gap = +el.gap.value / 100, inset = (cell * gap) / 2;
+    const outline = el.outline.checked;
+    const hex = (n) => n.toString(16).padStart(2, "0");
+    for (const [c, r, w, h, R, G, B] of rects) {
+      slide.addShape(pptx.ShapeType.rect, {
+        x: c * cell + inset, y: r * cell + inset,
+        w: w * cell - 2 * inset, h: h * cell - 2 * inset,
+        fill: { color: (hex(R) + hex(G) + hex(B)).toUpperCase() },
+        line: outline ? { color: "FFFFFF", width: 0.25 } : { type: "none" },
+      });
+    }
+    const fileName = `${S.name}_mosaic.pptx`;
+    await pptx.writeFile({ fileName });
+    el.dlMsg.textContent = `Saved ${fileName}`;
+  } catch (err) {
+    console.error(err);
+    el.dlMsg.textContent = "Something went wrong building the file. Try fewer squares.";
+  } finally {
+    el.dlBtn.disabled = false;
+  }
+});
+
+window.__S = S; // handy for debugging in the console
+</script>
+</body>
+</html>

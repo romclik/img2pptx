@@ -94,6 +94,18 @@
   .switch input:checked + .track::after { transform: translateX(18px); }
   .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+
+  .shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .shape {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 10px 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+    font-size: 13px; font-weight: 500; text-align: center; cursor: pointer;
+  }
+  .shape input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .shape svg { width: 30px; height: 30px; fill: currentColor; }
+  .shape:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .shape:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
   .methods { display: grid; gap: 8px; margin-top: 14px; }
   .method { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
   .method input { position: absolute; opacity: 0; }
@@ -199,7 +211,7 @@
   <header>
     <div>
       <h1>img2pptx</h1>
-      <p class="sub">Turn a picture into a PowerPoint slide made of colored squares. Similar neighbors merge into rectangles, so the file stays light.</p>
+      <p class="sub">Turn a picture into a PowerPoint slide built from colored shapes. Similar neighbors merge, so the file stays light.</p>
     </div>
     <p class="privacy">Your image stays in this browser tab. Nothing is uploaded.</p>
   </header>
@@ -211,6 +223,32 @@
         <div class="row">
           <span id="fileName" class="hint" style="margin:0">No image yet</span>
           <button class="btn small" id="changeBtn" type="button">Choose image</button>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Shape</h2>
+        <div class="shapes" role="radiogroup" aria-label="Shape">
+          <label class="shape"><input type="radio" name="shape" value="rect" checked>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="15" height="24" rx="1"/><rect x="20" y="4" width="9" height="11" rx="1"/><rect x="20" y="17" width="9" height="11" rx="1"/></svg>Rectangles</label>
+          <label class="shape"><input type="radio" name="shape" value="mix">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="13" height="24" rx="1"/><path d="M19 4h10v24z"/><path d="M19 8v20h8z" opacity=".45"/></svg>Mixed</label>
+          <label class="shape"><input type="radio" name="shape" value="circle">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"/></svg>Circles</label>
+          <label class="shape"><input type="radio" name="shape" value="tri">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 28V4l24 24z"/><path d="M28 4v24H4z" opacity=".45" transform="rotate(180 16 16)"/></svg>Triangles</label>
+          <label class="shape"><input type="radio" name="shape" value="line">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="5" rx="2.5"/><rect x="3" y="13.5" width="26" height="5" rx="2.5"/><rect x="3" y="22" width="26" height="5" rx="2.5"/></svg>Lines</label>
+        </div>
+        <p class="hint" id="shapeHint"></p>
+        <div class="field" id="triField" hidden>
+          <div class="row"><label for="triSens">Triangle sensitivity</label><span class="val" id="triSensVal">40</span></div>
+          <input type="range" id="triSens" min="1" max="100" step="1" value="40">
+          <p class="hint">Higher cuts more squares along diagonal edges.</p>
+        </div>
+        <div class="field" id="lineField" hidden>
+          <div class="row"><label for="lineThick">Line thickness</label><span class="val" id="lineThickVal">70%</span></div>
+          <input type="range" id="lineThick" min="20" max="100" step="1" value="70">
         </div>
       </section>
 
@@ -260,7 +298,7 @@
 
       <section class="group">
         <h2>Look</h2>
-        <div class="field">
+        <div class="field" id="gapField">
           <div class="row"><label for="gap">Gap between squares</label><span class="val" id="gapVal">0%</span></div>
           <input type="range" id="gap" min="0" max="40" step="1" value="0">
         </div>
@@ -341,6 +379,8 @@ const el = {
   srcCv: $("srcCv"), srcFrame: $("srcFrame"), mosaicCv: $("mosaicCv"),
   viewCutout: $("viewCutout"), stats: $("stats"), warn: $("warn"),
   dlBtn: $("dlBtn"), dlMsg: $("dlMsg"),
+  shapeHint: $("shapeHint"), triField: $("triField"), triSens: $("triSens"), triSensVal: $("triSensVal"),
+  lineField: $("lineField"), lineThick: $("lineThick"), lineThickVal: $("lineThickVal"), gapField: $("gapField"),
 };
 
 const S = {
@@ -585,6 +625,15 @@ async function aiMask(kind, token) {
 }
 
 /* ---------------------------------------------------------------- the mosaic */
+const HINTS = {
+  rect: "Similar neighbors merge into rectangles.",
+  mix: "Rectangles, plus triangles where a diagonal edge cuts through a square. Sharper outlines from fewer squares.",
+  circle: "Round dots. Flat areas get big circles, detailed areas get small ones.",
+  tri: "Every square is cut along its better diagonal into two triangles.",
+  line: "Horizontal strokes. A run of similar color becomes one line.",
+};
+const styleNow = () => document.querySelector("input[name=shape]:checked").value;
+
 function gridSize() {
   const p = +el.precision.value, { w, h } = S.work;
   return w >= h ? { cols: p, rows: Math.max(1, Math.round((p * h) / w)) }
@@ -593,46 +642,122 @@ function gridSize() {
 
 function hexToRgb(hex) { return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); }
 
-function computeCells(cols, rows) {
+/*
+  Every pixel becomes a premultiplied vector (r*a, g*a, b*a, 255*a).
+  Each cell keeps sums for its four triangles (top, right, bottom, left), cut by
+  both diagonals. Any half-cell split is then a sum of two of them, and its
+  squared error is cheap to compute.
+*/
+function accumulate(cols, rows) {
   const { w, h, data } = S.work, px = data.data;
-  const n = cols * rows;
-  const sr = new Float64Array(n), sg = new Float64Array(n), sb = new Float64Array(n);
-  const ws = new Float64Array(n), cnt = new Uint32Array(n);
+  const N = cols * rows * 4;
+  const A = { n: new Float64Array(N), s0: new Float64Array(N), s1: new Float64Array(N),
+              s2: new Float64Array(N), s3: new Float64Array(N), q: new Float64Array(N) };
   const colIdx = new Uint16Array(w), rowIdx = new Uint16Array(h);
-  for (let x = 0; x < w; x++) colIdx[x] = Math.min(cols - 1, Math.floor((x * cols) / w));
-  for (let y = 0; y < h; y++) rowIdx[y] = Math.min(rows - 1, Math.floor((y * rows) / h));
-  const removing = el.rmbg.checked && S.alpha;
+  const fxs = new Float32Array(w), fys = new Float32Array(h);
+  for (let x = 0; x < w; x++) { colIdx[x] = Math.min(cols - 1, Math.floor((x * cols) / w)); fxs[x] = ((x + 0.5) * cols) / w - colIdx[x]; }
+  for (let y = 0; y < h; y++) { rowIdx[y] = Math.min(rows - 1, Math.floor((y * rows) / h)); fys[y] = ((y + 0.5) * rows) / h - rowIdx[y]; }
+  const removing = !!(el.rmbg.checked && S.alpha), alpha = S.alpha;
   const [bR, bG, bB] = hexToRgb(el.slideBg.value);
-  const alpha = S.alpha;
-
   for (let y = 0; y < h; y++) {
-    const rowBase = rowIdx[y] * cols;
+    const rowBase = rowIdx[y] * cols, fy = fys[y];
     for (let x = 0; x < w; x++) {
-      const ci = rowBase + colIdx[x], p = y * w + x, i = p * 4;
-      cnt[ci]++;
-      if (removing) {
-        const a = alpha[p] / 255;
-        sr[ci] += px[i] * a; sg[ci] += px[i + 1] * a; sb[ci] += px[i + 2] * a; ws[ci] += a;
-      } else {
-        const a = px[i + 3] / 255;
-        sr[ci] += px[i] * a + bR * (1 - a); sg[ci] += px[i + 1] * a + bG * (1 - a); sb[ci] += px[i + 2] * a + bB * (1 - a);
-        ws[ci] += 1;
-      }
+      const p = y * w + x, i = p * 4, fx = fxs[x];
+      const d1 = fx - fy, d2 = fx + fy - 1;
+      const k = (rowBase + colIdx[x]) * 4 + (d1 > 0 ? (d2 < 0 ? 0 : 1) : (d2 >= 0 ? 2 : 3));
+      let v0, v1, v2, v3;
+      if (removing) { const a = alpha[p] / 255; v0 = px[i] * a; v1 = px[i + 1] * a; v2 = px[i + 2] * a; v3 = 255 * a; }
+      else { const a = px[i + 3] / 255, ia = 1 - a; v0 = px[i] * a + bR * ia; v1 = px[i + 1] * a + bG * ia; v2 = px[i + 2] * a + bB * ia; v3 = 255; }
+      A.n[k]++; A.s0[k] += v0; A.s1[k] += v1; A.s2[k] += v2; A.s3[k] += v3;
+      A.q[k] += v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3;
     }
   }
-  const thr = +el.edge.value / 100;
-  const R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n), valid = new Uint8Array(n);
-  let filled = 0;
-  for (let i = 0; i < n; i++) {
-    if (ws[i] > 0 && (!removing || ws[i] / cnt[i] >= thr)) {
-      R[i] = Math.round(sr[i] / ws[i]); G[i] = Math.round(sg[i] / ws[i]); B[i] = Math.round(sb[i] / ws[i]);
-      valid[i] = 1; filled++;
-    }
-  }
-  return { R, G, B, valid, filled };
+  return A;
 }
 
-function mergeCells(cells, cols, rows, colorPrecision) {
+const RG = { n: 0, a: 0, b: 0, c: 0, d: 0, q: 0 };
+function region(A, ci, mask) { // mask bits: 1 top, 2 right, 4 bottom, 8 left
+  let n = 0, a = 0, b = 0, c = 0, d = 0, q = 0;
+  for (let k = 0; k < 4; k++) if (mask & (1 << k)) {
+    const i = ci * 4 + k; n += A.n[i]; a += A.s0[i]; b += A.s1[i]; c += A.s2[i]; d += A.s3[i]; q += A.q[i];
+  }
+  RG.n = n; RG.a = a; RG.b = b; RG.c = c; RG.d = d; RG.q = q;
+}
+const sseOf = () => (RG.n > 0 ? RG.q - (RG.a * RG.a + RG.b * RG.b + RG.c * RG.c + RG.d * RG.d) / RG.n : 0);
+const clamp255 = (v) => Math.max(0, Math.min(255, Math.round(v)));
+
+function buildShapes(cols, rows, A, st) {
+  const removing = !!(el.rmbg.checked && S.alpha);
+  const thr = +el.edge.value / 100;
+  const T = Math.pow((100 - +el.triSens.value) * 0.9 + 4, 2);
+  const ncell = cols * rows;
+  const R = new Uint8Array(ncell), G = new Uint8Array(ncell), B = new Uint8Array(ncell), valid = new Uint8Array(ncell);
+  const shapes = [];
+  let covered = 0, tris = 0;
+
+  // color of a region of the cell, or -1 when it is background / empty
+  const colorOf = (ci, mask) => {
+    region(A, ci, mask);
+    if (RG.n <= 0) return -1;
+    const aSum = RG.d / 255;
+    if (aSum <= 1e-9) return -1;
+    if (removing && aSum / RG.n < thr) return -1;
+    return (clamp255(RG.a / aSum) << 16) | (clamp255(RG.b / aSum) << 8) | clamp255(RG.c / aSum);
+  };
+  const unpack = (v) => [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+
+  for (let ci = 0; ci < ncell; ci++) {
+    const c = ci % cols, r = (ci / cols) | 0;
+    if (st === "mix" || st === "tri") {
+      region(A, ci, 15);
+      const n = RG.n;
+      if (n > 0) {
+        const all = sseOf();
+        region(A, ci, 3); const eTR = sseOf(); region(A, ci, 12); const eBL = sseOf();
+        region(A, ci, 9); const eTL = sseOf(); region(A, ci, 6); const eBR = sseOf();
+        const d1 = eTR + eBL, d2 = eTL + eBR;
+        if (st === "tri" || (all - Math.min(d1, d2)) / n > T) {
+          const halves = d1 <= d2 ? [["TR", 3], ["BL", 12]] : [["TL", 9], ["BR", 6]];
+          const c1 = colorOf(ci, halves[0][1]), c2 = colorOf(ci, halves[1][1]);
+          if (c1 >= 0 && c2 >= 0 && st === "mix") {
+            // a full square under a triangle: no hairline along the diagonal
+            shapes.push([c, r, 1, 1, ...unpack(c1), "r"]);
+            shapes.push([c, r, 1, 1, ...unpack(c2), halves[1][0]]); tris++; covered++;
+          } else {
+            if (c1 >= 0) { shapes.push([c, r, 1, 1, ...unpack(c1), halves[0][0]]); tris++; }
+            if (c2 >= 0) { shapes.push([c, r, 1, 1, ...unpack(c2), halves[1][0]]); tris++; }
+            if (c1 >= 0 || c2 >= 0) covered++;
+          }
+          continue;
+        }
+      }
+    }
+    const col = colorOf(ci, 15);
+    if (col >= 0) { [R[ci], G[ci], B[ci]] = unpack(col); valid[ci] = 1; covered++; }
+  }
+
+  if (st !== "tri") {
+    const maxH = st === "line" ? 1 : Infinity;
+    for (const m of mergeCells({ R, G, B, valid }, cols, rows, +el.colorp.value, maxH)) {
+      if (st === "circle") {
+        // circles stay round: cut each merged block into squares (at most 4 cells wide)
+        const [c, r, w, h, R0, G0, B0] = m;
+        tileSquares(c, r, w, h, 4, (cc, rr, sd) => shapes.push([cc, rr, sd, sd, R0, G0, B0, "r"]));
+      } else shapes.push(m);
+    }
+  }
+  return { shapes, covered, tris };
+}
+
+function tileSquares(c, r, w, h, cap, out) {
+  if (w <= 0 || h <= 0) return;
+  const sd = Math.min(w, h, cap), kx = Math.floor(w / sd), ky = Math.floor(h / sd);
+  for (let j = 0; j < ky; j++) for (let i = 0; i < kx; i++) out(c + i * sd, r + j * sd, sd);
+  tileSquares(c + kx * sd, r, w - kx * sd, ky * sd, cap, out);
+  tileSquares(c, r + ky * sd, w, h - ky * sd, cap, out);
+}
+
+function mergeCells(cells, cols, rows, colorPrecision, maxH) {
   const { R, G, B, valid } = cells;
   const tol = (100 - colorPrecision) * 1.2, t2 = tol * tol;
   const used = new Uint8Array(cols * rows);
@@ -646,7 +771,7 @@ function mergeCells(cells, cols, rows, colorPrecision) {
       let w = 1;
       while (c + w < cols && !used[s + w] && near(s + w, s)) w++;
       let h = 1;
-      outer: while (r + h < rows) {
+      outer: while (h < maxH && r + h < rows) {
         const base = (r + h) * cols;
         for (let cc = c; cc < c + w; cc++) { if (used[base + cc] || !near(base + cc, s)) break outer; }
         h++;
@@ -656,7 +781,7 @@ function mergeCells(cells, cols, rows, colorPrecision) {
         const k = rr * cols + cc; used[k] = 1; tr += R[k]; tg += G[k]; tb += B[k];
       }
       const n = w * h;
-      rects.push([c, r, w, h, Math.round(tr / n), Math.round(tg / n), Math.round(tb / n)]);
+      rects.push([c, r, w, h, Math.round(tr / n), Math.round(tg / n), Math.round(tb / n), "r"]);
     }
   }
   return rects;
@@ -669,8 +794,18 @@ function schedule() {
   requestAnimationFrame(() => { pending = false; update(); });
 }
 
+function syncShapeUI() {
+  const st = styleNow();
+  el.shapeHint.textContent = HINTS[st];
+  el.triField.hidden = st !== "mix";
+  el.lineField.hidden = st !== "line";
+  el.gapField.hidden = st === "line";
+  el.colorp.disabled = st === "tri";
+}
+
 function update() {
   if (!S.work) return;
+  const st = styleNow();
   const { cols, rows } = gridSize();
   el.precisionVal.textContent = el.precision.value;
   el.gridHint.textContent = `${cols} × ${rows} = ${(cols * rows).toLocaleString()} squares. Higher means more detail and more shapes.`;
@@ -678,46 +813,71 @@ function update() {
   el.gapVal.textContent = el.gap.value + "%";
   el.edgeVal.textContent = el.edge.value + "%";
   el.solidTolVal.textContent = el.solidTol.value;
+  el.triSensVal.textContent = el.triSens.value;
+  el.lineThickVal.textContent = el.lineThick.value + "%";
 
-  const cells = computeCells(cols, rows);
-  const rects = mergeCells(cells, cols, rows, +el.colorp.value);
-  S.grid = { cols, rows, rects, filled: cells.filled };
+  const A = accumulate(cols, rows);
+  const { shapes, covered, tris } = buildShapes(cols, rows, A, st);
+  S.grid = { cols, rows, shapes, covered, tris, style: st, thick: +el.lineThick.value / 100 };
   drawMosaic();
   drawStats();
 }
 
+function triPoints(kind, X, Y, W, H) {
+  switch (kind) {
+    case "BL": return [[X, Y], [X, Y + H], [X + W, Y + H]];
+    case "TR": return [[X, Y], [X + W, Y], [X + W, Y + H]];
+    case "TL": return [[X, Y], [X + W, Y], [X, Y + H]];
+    default:   return [[X + W, Y], [X + W, Y + H], [X, Y + H]]; // BR
+  }
+}
+
 function drawMosaic() {
-  const { cols, rows, rects } = S.grid;
+  const { cols, rows, shapes, style, thick } = S.grid;
   const s = Math.max(3, Math.ceil(1100 / Math.max(cols, rows)));
   const cv = el.mosaicCv;
   cv.width = cols * s; cv.height = rows * s;
   const x = cv.getContext("2d");
   x.fillStyle = el.slideBg.value; x.fillRect(0, 0, cv.width, cv.height);
-  const gap = +el.gap.value / 100, inset = (s * gap) / 2;
+  const gap = style === "line" ? 0 : +el.gap.value / 100, inset = (s * gap) / 2;
   const outline = el.outline.checked;
-  x.lineWidth = Math.max(0.5, s * 0.03); x.strokeStyle = "#fff";
-  for (const [c, r, w, h, R, G, B] of rects) {
-    x.fillStyle = `rgb(${R},${G},${B})`;
-    const px = c * s + inset, py = r * s + inset, pw = w * s - 2 * inset, ph = h * s - 2 * inset;
-    x.fillRect(px, py, pw, ph);
-    if (outline) x.strokeRect(px, py, pw, ph);
+  x.lineWidth = Math.max(0.5, s * 0.03); x.lineJoin = "round";
+  for (const [c, r, w, h, R, G, B, kind] of shapes) {
+    const fill = `rgb(${R},${G},${B})`;
+    x.fillStyle = fill;
+    const X = c * s + inset, Y = r * s + inset, W = w * s - 2 * inset, H = h * s - 2 * inset;
+    if (kind !== "r") {
+      const [p0, p1, p2] = triPoints(kind, X, Y, W, H);
+      x.beginPath(); x.moveTo(...p0); x.lineTo(...p1); x.lineTo(...p2); x.closePath(); x.fill();
+      x.strokeStyle = outline ? "#fff" : fill; x.lineWidth = outline ? Math.max(0.5, s * 0.03) : 0.6; // the thin same-color stroke hides antialiasing seams
+      x.stroke();
+    } else if (style === "circle") {
+      x.beginPath(); x.ellipse(X + W / 2, Y + H / 2, W / 2, H / 2, 0, 0, Math.PI * 2); x.fill();
+      if (outline) { x.strokeStyle = "#fff"; x.lineWidth = Math.max(0.5, s * 0.03); x.stroke(); }
+    } else if (style === "line") {
+      const lh = h * s * thick;
+      x.fillRect(c * s, r * s + (h * s - lh) / 2, w * s, lh);
+    } else {
+      x.fillRect(X, Y, W, H);
+      if (outline) { x.strokeStyle = "#fff"; x.lineWidth = Math.max(0.5, s * 0.03); x.strokeRect(X, Y, W, H); }
+    }
   }
 }
 
 function drawStats() {
-  const { cols, rows, rects, filled } = S.grid;
+  const { cols, rows, shapes, covered, tris } = S.grid;
   const total = cols * rows;
-  const fewer = 100 - Math.round((100 * rects.length) / Math.max(1, filled || total));
+  const delta = Math.round(100 * (1 - shapes.length / Math.max(1, covered)));
+  const cmp = delta >= 0 ? `${delta}% fewer` : `${-delta}% more`;
   const items = [
     ["Grid", `${cols} × ${rows} (${total.toLocaleString()} squares)`],
-    ["Shapes in the file", `${rects.length.toLocaleString()} (${fewer}% fewer)`],
+    ["Shapes in the file", `${shapes.length.toLocaleString()} (${cmp}${tris ? `, ${tris.toLocaleString()} triangles` : ""})`],
   ];
   if (el.rmbg.checked && S.alpha) {
-    const removed = total - filled;
-    items.push(["Background removed", `${Math.round((100 * removed) / total)}% of squares`]);
+    items.push(["Background removed", `${Math.round((100 * (total - covered)) / total)}% of squares`]);
   }
   el.stats.innerHTML = items.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
-  if (rects.length > 15000) {
+  if (shapes.length > 15000) {
     el.warn.hidden = false;
     el.warn.textContent = "That's a lot of shapes. PowerPoint may open it slowly. Lower the squares or the color matching.";
   } else el.warn.hidden = true;
@@ -749,7 +909,9 @@ function setView(v) {
 document.querySelectorAll("input[name=view]").forEach((r) => r.addEventListener("change", () => setView(r.value)));
 
 /* ----------------------------------------------------------------- controls */
-["precision", "colorp", "gap", "edge", "slideBg"].forEach((id) => el[id].addEventListener("input", schedule));
+["precision", "colorp", "gap", "edge", "slideBg", "triSens", "lineThick"].forEach((id) => el[id].addEventListener("input", schedule));
+document.querySelectorAll("input[name=shape]").forEach((r) => r.addEventListener("change", () => { syncShapeUI(); schedule(); }));
+syncShapeUI();
 el.outline.addEventListener("change", schedule);
 
 el.rmbg.addEventListener("change", async () => {
@@ -776,7 +938,7 @@ el.dlBtn.addEventListener("click", async () => {
   el.dlBtn.disabled = true; el.dlMsg.textContent = "Building…";
   await new Promise((r) => setTimeout(r, 30));
   try {
-    const { cols, rows, rects } = S.grid;
+    const { cols, rows, shapes, style, thick } = S.grid;
     // pick a cell size that is a whole number of EMU so neighbors tile with no hairlines
     const cellEmu = Math.floor((SLIDE_LONG_SIDE_IN * EMU) / Math.max(cols, rows));
     const cell = cellEmu / EMU;
@@ -786,16 +948,26 @@ el.dlBtn.addEventListener("click", async () => {
     pptx.title = "img2pptx mosaic";
     const slide = pptx.addSlide();
     slide.background = { color: el.slideBg.value.slice(1).toUpperCase() };
-    const gap = +el.gap.value / 100, inset = (cell * gap) / 2;
+    const gap = style === "line" ? 0 : +el.gap.value / 100, inset = (cell * gap) / 2;
     const outline = el.outline.checked;
     const hex = (n) => n.toString(16).padStart(2, "0");
-    for (const [c, r, w, h, R, G, B] of rects) {
-      slide.addShape(pptx.ShapeType.rect, {
-        x: c * cell + inset, y: r * cell + inset,
-        w: w * cell - 2 * inset, h: h * cell - 2 * inset,
-        fill: { color: (hex(R) + hex(G) + hex(B)).toUpperCase() },
-        line: outline ? { color: "FFFFFF", width: 0.25 } : { type: "none" },
-      });
+    const FLIP = { BL: {}, TR: { flipH: true, flipV: true }, TL: { flipV: true }, BR: { flipH: true } };
+    for (const [c, r, w, h, R, G, B, kind] of shapes) {
+      const color = (hex(R) + hex(G) + hex(B)).toUpperCase();
+      const ln = outline ? { color: "FFFFFF", width: 0.25 } : { type: "none" };
+      const x = c * cell + inset, y = r * cell + inset, ww = w * cell - 2 * inset, hh = h * cell - 2 * inset;
+      if (kind !== "r") {
+        slide.addShape(pptx.ShapeType.rtTriangle, { x, y, w: ww, h: hh, fill: { color }, line: ln, ...FLIP[kind] });
+      } else if (style === "circle") {
+        slide.addShape(pptx.ShapeType.ellipse, { x, y, w: ww, h: hh, fill: { color }, line: ln });
+      } else if (style === "line") {
+        slide.addShape(pptx.ShapeType.line, {
+          x: c * cell, y: r * cell + (h * cell) / 2, w: w * cell, h: 0,
+          line: { color, width: Math.max(0.25, h * cell * 72 * thick) },
+        });
+      } else {
+        slide.addShape(pptx.ShapeType.rect, { x, y, w: ww, h: hh, fill: { color }, line: ln });
+      }
     }
     const fileName = `${S.name}_mosaic.pptx`;
     await pptx.writeFile({ fileName });

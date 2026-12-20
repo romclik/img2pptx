@@ -200,7 +200,7 @@
   <header>
     <div>
       <h1>img2pptx</h1>
-      <p class="sub">Turn a picture into a PowerPoint slide built from colored shapes. The page picks the shapes and merges similar neighbors, so the file stays light.</p>
+      <p class="sub">Turn a picture into a PowerPoint slide built from colored shapes. Smart mode analyzes the picture and spends shapes where the detail is, so the file stays light.</p>
     </div>
     <p class="privacy">Your image stays in this browser tab. Nothing is uploaded.</p>
   </header>
@@ -216,20 +216,44 @@
       </section>
 
       <section class="group">
-        <h2>Squares</h2>
-        <div class="field">
-          <div class="row"><label for="precision">Squares across the longer side</label><span class="val" id="precisionVal">60</span></div>
-          <input type="range" id="precision" min="10" max="300" step="1" value="60">
-          <p class="hint" id="gridHint">Higher means more detail and more shapes.</p>
+        <h2>Detail</h2>
+        <div class="seg" role="radiogroup" aria-label="Mode">
+          <label><input type="radio" name="mode" value="smart" checked>Smart</label>
+          <label><input type="radio" name="mode" value="grid">Grid</label>
         </div>
-        <div class="field">
-          <div class="row"><label for="colorp">Color matching</label><span class="val" id="colorpVal">80</span></div>
-          <input type="range" id="colorp" min="1" max="100" step="1" value="80">
-          <p class="hint">100 merges only identical colors. Lower values merge similar neighbors into bigger rectangles.</p>
+        <p class="hint" id="modeHint" style="margin:8px 0 14px"></p>
+
+        <div id="smartFields">
+          <div class="field">
+            <div class="row"><label for="shapesN">Number of shapes</label><span class="val" id="shapesVal">370</span></div>
+            <input type="range" id="shapesN" min="0" max="100" step="1" value="55">
+            <p class="hint">More shapes, more detail. The page puts them where the picture needs them.</p>
+          </div>
+          <div class="field">
+            <div class="row"><label for="focus">Subject focus (AI)</label><span class="val" id="focusVal">60%</span></div>
+            <input type="range" id="focus" min="0" max="100" step="1" value="60">
+            <p class="hint">An AI model finds the main subject so it gets extra shapes. 0 turns the AI off.</p>
+            <p class="bgstatus" id="focusStatus" role="status" aria-live="polite"></p>
+            <progress id="focusBar" max="100" value="0" hidden></progress>
+          </div>
         </div>
+
+        <div id="gridFields" hidden>
+          <div class="field">
+            <div class="row"><label for="precision">Squares across the longer side</label><span class="val" id="precisionVal">60</span></div>
+            <input type="range" id="precision" min="10" max="300" step="1" value="60">
+            <p class="hint" id="gridHint">Higher means more detail and more shapes.</p>
+          </div>
+          <div class="field">
+            <div class="row"><label for="colorp">Color matching</label><span class="val" id="colorpVal">80</span></div>
+            <input type="range" id="colorp" min="1" max="100" step="1" value="80">
+            <p class="hint">100 merges only identical colors. Lower values merge similar neighbors into bigger rectangles.</p>
+          </div>
+        </div>
+
         <div class="field">
           <label class="check"><input type="checkbox" id="rectOnly"> Rectangles only</label>
-          <p class="hint">Off, the page picks the shapes itself: rectangles, plus triangles where a diagonal edge cuts through a square.</p>
+          <p class="hint">Off, the page also uses triangles where a diagonal edge cuts through a block.</p>
         </div>
       </section>
 
@@ -346,7 +370,9 @@ const el = {
   srcCv: $("srcCv"), srcFrame: $("srcFrame"), mosaicCv: $("mosaicCv"),
   viewCutout: $("viewCutout"), stats: $("stats"), warn: $("warn"),
   dlBtn: $("dlBtn"), dlMsg: $("dlMsg"),
-  rectOnly: $("rectOnly"),
+  rectOnly: $("rectOnly"), modeHint: $("modeHint"), smartFields: $("smartFields"), gridFields: $("gridFields"),
+  shapesN: $("shapesN"), shapesVal: $("shapesVal"), focus: $("focus"), focusVal: $("focusVal"),
+  focusStatus: $("focusStatus"), focusBar: $("focusBar"),
 };
 
 const S = {
@@ -431,6 +457,7 @@ async function loadBlob(blob, name) {
   S.hasAlpha = hasAlpha;
   S.name = (name || "image").replace(/\.[^.]+$/, "") || "image";
   S.alpha = null; S.masks = {};
+  S.an = null; S.focus = null; S.maskJobs = {}; S.maskUI = {};
   S.view = "original";
   document.querySelector('input[name=view][value=original]').checked = true;
   el.fileName.textContent = name || "image";
@@ -438,6 +465,7 @@ async function loadBlob(blob, name) {
   el.dlMsg.textContent = "";
   await refreshMask(token);
   schedule();
+  refreshFocus(token).then(schedule);
 }
 
 /* --------------------------------------------------------- background masks */
@@ -466,7 +494,7 @@ async function refreshMask(token = S.token) {
         if (!S.masks[m]) {
           setStatus("Preparing the model…");
           el.bgProgress.hidden = false; el.bgProgress.value = 0;
-          const result = await aiMask(m, token);
+          const result = await maskJob(m, token, bgUI);
           if (token !== S.token) return;
           S.masks[m] = result;
         }
@@ -573,14 +601,23 @@ async function getModel(kind, onProgress) {
   return (models[kind] = { tf, model, processor });
 }
 
+const bgUI = { bar: el.bgProgress, say: (m, err) => setStatus(m, err) };
+const focusUI = { bar: el.focusBar, say: (m, err = false) => { el.focusStatus.textContent = m; el.focusStatus.classList.toggle("err", err); } };
+// one model run per image and model, shared by background removal and subject focus
+function maskJob(kind, token, ui) {
+  (S.maskUI[kind] = S.maskUI[kind] || []).includes(ui) || S.maskUI[kind].push(ui);
+  if (!S.maskJobs[kind]) S.maskJobs[kind] = aiMask(kind, token).catch((e) => { delete S.maskJobs[kind]; throw e; });
+  return S.maskJobs[kind];
+}
+const uisFor = (kind) => S.maskUI[kind] || [];
+
 async function aiMask(kind, token) {
   const { tf, model, processor } = await getModel(kind, (pct, msg) => {
     if (token !== S.token) return;
-    el.bgProgress.value = pct; setStatus(msg);
+    for (const u of uisFor(kind)) { u.bar.hidden = false; u.bar.value = pct; u.say(msg); }
   });
   if (token !== S.token) return null;
-  el.bgProgress.removeAttribute("value");
-  setStatus("Finding the subject… this can take up to a minute on slower devices.");
+  for (const u of uisFor(kind)) { u.bar.removeAttribute("value"); u.say("Finding the subject… this can take up to a minute on slower devices."); }
   const { RawImage } = tf;
   const blob = await new Promise((r) => S.work.canvas.toBlob(r, "image/png"));
   const image = await RawImage.fromBlob(blob);
@@ -737,22 +774,255 @@ function schedule() {
   requestAnimationFrame(() => { pending = false; update(); });
 }
 
+const modeNow = () => document.querySelector("input[name=mode]:checked").value;
+const budgetNow = () => Math.round(20 * Math.pow(200, +el.shapesN.value / 100)); // 20 .. 4000
+
+/* Both modes produce S.out:
+   { W, H, unit, shapes: [[x0, y0, x1, y1, R, G, B, kind]], tris, items, count }
+   kind "r" is a rectangle; TL / TR / BL / BR is a right triangle with its right angle in that corner. */
 function update() {
   if (!S.work) return;
+  el.gapVal.textContent = el.gap.value + "%";
+  el.edgeVal.textContent = el.edge.value + "%";
+  el.solidTolVal.textContent = el.solidTol.value;
+  el.shapesVal.textContent = budgetNow().toLocaleString();
+  el.focusVal.textContent = el.focus.value + "%";
+  if (modeNow() === "smart") updateSmart(); else updateGrid();
+  drawMosaic();
+  drawStats();
+}
+
+function updateGrid() {
   const st = styleNow();
   const { cols, rows } = gridSize();
   el.precisionVal.textContent = el.precision.value;
   el.gridHint.textContent = `${cols} × ${rows} = ${(cols * rows).toLocaleString()} squares. Higher means more detail and more shapes.`;
   el.colorpVal.textContent = el.colorp.value;
-  el.gapVal.textContent = el.gap.value + "%";
-  el.edgeVal.textContent = el.edge.value + "%";
-  el.solidTolVal.textContent = el.solidTol.value;
-
   const A = accumulate(cols, rows);
   const { shapes, covered, tris } = buildShapes(cols, rows, A, st);
-  S.grid = { cols, rows, shapes, covered, tris };
-  drawMosaic();
-  drawStats();
+  const total = cols * rows;
+  const delta = Math.round(100 * (1 - shapes.length / Math.max(1, covered)));
+  const items = [
+    ["Grid", `${cols} × ${rows} (${total.toLocaleString()} squares)`],
+    ["Shapes in the file", `${shapes.length.toLocaleString()} (${delta >= 0 ? delta + "% fewer" : -delta + "% more"}${tris ? `, ${tris.toLocaleString()} triangles` : ""})`],
+  ];
+  if (el.rmbg.checked && S.alpha) items.push(["Background removed", `${Math.round((100 * (total - covered)) / total)}% of squares`]);
+  S.out = { W: cols, H: rows, unit: 1, tris, items, count: shapes.length,
+            shapes: shapes.map(([c, r, w, h, R, G, B, k]) => [c, r, c + w, r + h, R, G, B, k]) };
+}
+
+/* ======================================================================== smart mode
+   The picture is shrunk to about 400 px and treated like a budget problem. Start with one
+   block for the whole picture. Repeatedly split the block where a split reduces the color
+   error the most (weighted so the subject counts more), until the shape budget is used.
+   A split is a vertical cut, a horizontal cut, or a diagonal cut into two triangles,
+   whichever wins. Flat areas end up as a few big shapes, edges and detail as many small ones. */
+const AN_MAX = 400;
+const NCH = 8; // 0 weight, 1-3 premultiplied rgb, 4 alpha*255, 5 sum of squares, 6 plain alpha*255, 7 pixel count
+
+function analysis() {
+  if (S.an) return S.an;
+  const { w, h, canvas } = S.work;
+  const sc = Math.min(1, AN_MAX / Math.max(w, h));
+  const aw = Math.max(1, Math.round(w * sc)), ah = Math.max(1, Math.round(h * sc));
+  const c = document.createElement("canvas"); c.width = aw; c.height = ah;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.imageSmoothingQuality = "high"; x.drawImage(canvas, 0, 0, aw, ah);
+  return (S.an = { aw, ah, rgba: x.getImageData(0, 0, aw, ah).data, masks: new Map() });
+}
+
+function downMask(arr) { // a full-size mask, shrunk to the analysis size
+  const an = analysis();
+  if (an.masks.has(arr)) return an.masks.get(arr);
+  const { w, h } = S.work;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const id = c.getContext("2d").createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { id.data[i * 4] = arr[i]; id.data[i * 4 + 3] = 255; }
+  c.getContext("2d").putImageData(id, 0, 0);
+  const c2 = document.createElement("canvas"); c2.width = an.aw; c2.height = an.ah;
+  const x2 = c2.getContext("2d", { willReadFrequently: true });
+  x2.imageSmoothingQuality = "high"; x2.drawImage(c, 0, 0, an.aw, an.ah);
+  const d = x2.getImageData(0, 0, an.aw, an.ah).data, out = new Uint8ClampedArray(an.aw * an.ah);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4];
+  an.masks.set(arr, out);
+  return out;
+}
+
+function ownAlpha() {
+  const px = S.work.data.data, n = S.work.w * S.work.h, a = new Uint8ClampedArray(n);
+  for (let i = 0; i < n; i++) a[i] = px[i * 4 + 3];
+  return a;
+}
+
+function buildSats(an, alphaA, focusA, strength, removing) {
+  const { aw, ah, rgba } = an, W1 = aw + 1;
+  const SAT = [], RP = [];
+  for (let k = 0; k < NCH; k++) { SAT.push(new Float64Array(W1 * (ah + 1))); RP.push(new Float64Array(W1 * ah)); }
+  const [bR, bG, bB] = hexToRgb(el.slideBg.value);
+  const acc = new Float64Array(NCH);
+  for (let y = 0; y < ah; y++) {
+    acc.fill(0);
+    for (let x = 0; x < aw; x++) {
+      const p = y * aw + x, i = p * 4;
+      let v0, v1, v2, v3, ua;
+      if (removing) { const a = alphaA ? alphaA[p] / 255 : 1; v0 = rgba[i] * a; v1 = rgba[i + 1] * a; v2 = rgba[i + 2] * a; v3 = 255 * a; ua = v3; }
+      else { const a = rgba[i + 3] / 255, ia = 1 - a; v0 = rgba[i] * a + bR * ia; v1 = rgba[i + 1] * a + bG * ia; v2 = rgba[i + 2] * a + bB * ia; v3 = 255; ua = 255; }
+      const wg = focusA ? 1 + 6 * strength * (focusA[p] / 255) : 1;
+      acc[0] += wg; acc[1] += wg * v0; acc[2] += wg * v1; acc[3] += wg * v2; acc[4] += wg * v3;
+      acc[5] += wg * (v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3); acc[6] += ua; acc[7] += 1;
+      for (let k = 0; k < NCH; k++) {
+        RP[k][y * W1 + x + 1] = acc[k];
+        SAT[k][(y + 1) * W1 + x + 1] = SAT[k][y * W1 + x + 1] + acc[k];
+      }
+    }
+  }
+  return { SAT, RP, W1 };
+}
+
+function rectStat(Z, x0, y0, x1, y1, out) {
+  const W1 = Z.W1, a = y1 * W1 + x1, b = y0 * W1 + x1, c = y1 * W1 + x0, d = y0 * W1 + x0;
+  for (let k = 0; k < NCH; k++) { const A = Z.SAT[k]; out[k] = A[a] - A[b] - A[c] + A[d]; }
+}
+// stats of one triangle half of a block. diag 0: the lower-left half (cut from top-left to bottom-right).
+// diag 1: the upper-left half (cut from top-right to bottom-left).
+function triPieceStat(Z, x0, y0, x1, y1, diag, out) {
+  const W1 = Z.W1, w = x1 - x0, h = y1 - y0;
+  out.fill(0);
+  for (let y = y0; y < y1; y++) {
+    const t = ((y - y0 + 0.5) * w) / h;
+    const k = Math.max(0, Math.min(w, Math.ceil(diag === 0 ? t - 0.5 : w - t - 0.5)));
+    if (!k) continue;
+    const base = y * W1 + x0;
+    for (let ch = 0; ch < NCH; ch++) out[ch] += Z.RP[ch][base + k] - Z.RP[ch][base];
+  }
+}
+const sseOf8 = (st) => (st[0] > 0 ? st[5] - (st[1] * st[1] + st[2] * st[2] + st[3] * st[3] + st[4] * st[4]) / st[0] : 0);
+
+const DIAG_RHO = 0.5; // how much better than a straight cut a diagonal must be (tuned: looser values hurt)
+const SC_L = new Float64Array(NCH), SC_R = new Float64Array(NCH);
+function evalSplit(Z, b, rectOnly) {
+  const { x0, y0, x1, y1, st } = b, w = x1 - x0, h = y1 - y0;
+  const e0 = sseOf8(st);
+  let best = 0, sp = null;
+  if (e0 > 1e-6) {
+    for (let xs = x0 + 1; xs < x1; xs++) {
+      rectStat(Z, x0, y0, xs, y1, SC_L);
+      for (let k = 0; k < NCH; k++) SC_R[k] = st[k] - SC_L[k];
+      const g = e0 - sseOf8(SC_L) - sseOf8(SC_R);
+      if (g > best) { best = g; sp = { t: "v", p: xs }; }
+    }
+    for (let ys = y0 + 1; ys < y1; ys++) {
+      rectStat(Z, x0, y0, x1, ys, SC_L);
+      for (let k = 0; k < NCH; k++) SC_R[k] = st[k] - SC_L[k];
+      const g = e0 - sseOf8(SC_L) - sseOf8(SC_R);
+      if (g > best) { best = g; sp = { t: "h", p: ys }; }
+    }
+    if (!rectOnly && w >= 2 && h >= 2) {
+      // Triangles can't be split again, so a diagonal only wins when it leaves clearly less
+      // error than the best straight cut would (which can still be refined later).
+      const rectLeft = e0 - best;
+      for (let d = 0; d < 2; d++) {
+        triPieceStat(Z, x0, y0, x1, y1, d, SC_L);
+        for (let k = 0; k < NCH; k++) SC_R[k] = st[k] - SC_L[k];
+        const left = sseOf8(SC_L) + sseOf8(SC_R), g = e0 - left;
+        if (g > best && left < DIAG_RHO * rectLeft) { best = g; sp = { t: "d", d }; }
+      }
+    }
+  }
+  b.gain = best; b.split = sp;
+}
+
+function smartShapes(an, Z, budget, rectOnly, removing, thr) {
+  const heap = [];
+  const up = (i) => { while (i > 0) { const p = (i - 1) >> 1; if (heap[p].gain >= heap[i].gain) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const down = (i) => { for (;;) { let m = i; const l = 2 * i + 1, r = l + 1;
+    if (l < heap.length && heap[l].gain > heap[m].gain) m = l; if (r < heap.length && heap[r].gain > heap[m].gain) m = r;
+    if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } };
+  const push = (b) => { heap.push(b); up(heap.length - 1); };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; down(0); } return top; };
+
+  const isDrawn = (st) => st[7] > 0 && st[4] > 1e-9 && (!removing || st[6] / (255 * st[7]) >= thr);
+  const mkRect = (x0, y0, x1, y1) => {
+    const st = new Float64Array(NCH); rectStat(Z, x0, y0, x1, y1, st);
+    const b = { x0, y0, x1, y1, kind: "r", st, drawn: isDrawn(st), gain: 0, split: null };
+    evalSplit(Z, b, rectOnly);
+    return b;
+  };
+  const kids = (b) => {
+    const sp = b.split;
+    if (sp.t === "v") return [mkRect(b.x0, b.y0, sp.p, b.y1), mkRect(sp.p, b.y0, b.x1, b.y1)];
+    if (sp.t === "h") return [mkRect(b.x0, b.y0, b.x1, sp.p), mkRect(b.x0, sp.p, b.x1, b.y1)];
+    const A = new Float64Array(NCH), B = new Float64Array(NCH);
+    triPieceStat(Z, b.x0, b.y0, b.x1, b.y1, sp.d, A);
+    for (let k = 0; k < NCH; k++) B[k] = b.st[k] - A[k];
+    const names = sp.d === 0 ? ["BL", "TR"] : ["TL", "BR"];
+    const mk = (st, kind) => ({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, kind, st, drawn: isDrawn(st), gain: 0, terminal: true });
+    const tA = mk(A, names[0]), tB = mk(B, names[1]);
+    if (tA.drawn && tB.drawn) tA.underlay = true; // a full square under the triangle hides the seam
+    return [tA, tB];
+  };
+
+  const root = mkRect(0, 0, an.aw, an.ah);
+  const finals = [];
+  let drawn = root.drawn ? 1 : 0;
+  if (root.gain > 0) push(root); else finals.push(root);
+  let guard = budget * 20 + 5000;
+  while (drawn < budget && heap.length && guard-- > 0) {
+    if (!(heap[0].gain > 1e-6)) break;
+    const b = pop();
+    if (b.drawn) drawn--;
+    for (const k of kids(b)) {
+      if (k.drawn) drawn++;
+      if (!k.terminal && k.gain > 0) push(k); else finals.push(k);
+    }
+  }
+  const leaves = finals.concat(heap);
+  const shapes = []; let tris = 0, area = 0;
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  for (const b of leaves) {
+    if (!b.drawn) continue;
+    const a = b.st[4] / 255, R = clamp(b.st[1] / a), G = clamp(b.st[2] / a), B = clamp(b.st[3] / a);
+    area += b.st[7];
+    if (b.kind === "r" || b.underlay) shapes.push([b.x0, b.y0, b.x1, b.y1, R, G, B, "r"]);
+    else { shapes.push([b.x0, b.y0, b.x1, b.y1, R, G, B, b.kind]); tris++; }
+  }
+  return { shapes, tris, coverage: area / (an.aw * an.ah) };
+}
+
+function updateSmart() {
+  const an = analysis();
+  const removing = !!(el.rmbg.checked && S.alpha);
+  const alphaA = removing ? downMask(S.alpha) : null;
+  const strength = +el.focus.value / 100;
+  const focusA = strength > 0 && S.focus ? downMask(S.focus) : null;
+  const Z = buildSats(an, alphaA, focusA, strength, removing);
+  const res = smartShapes(an, Z, budgetNow(), el.rectOnly.checked, removing, +el.edge.value / 100);
+  const items = [
+    ["Shapes in the file", `${res.shapes.length.toLocaleString()}${res.tris ? ` (${res.tris.toLocaleString()} triangles)` : ""}`],
+    ["Detail", focusA ? "Extra on the subject" : "Even across the picture"],
+  ];
+  if (removing) items.push(["Background removed", `${Math.round(100 * (1 - res.coverage))}% of the picture`]);
+  S.out = { W: an.aw, H: an.ah, unit: Math.max(an.aw, an.ah) / 50, shapes: res.shapes, tris: res.tris, items, count: res.shapes.length };
+}
+
+async function refreshFocus(token = S.token) {
+  if (!S.work || modeNow() !== "smart") return;
+  if (+el.focus.value === 0) { focusUI.say(""); return; }
+  if (S.focus) return;
+  if (S.hasAlpha) { S.focus = ownAlpha(); focusUI.say("This image already has a transparent background, so that is taken as the subject."); return; }
+  const have = S.masks.accurate || S.masks.fast;
+  if (have) { S.focus = have; focusUI.say("Subject found. It gets extra shapes."); return; }
+  try {
+    focusUI.say("Preparing the AI model…"); el.focusBar.hidden = false; el.focusBar.value = 0;
+    const m = await maskJob("fast", token, focusUI);
+    if (token !== S.token) return;
+    S.masks.fast = m; S.focus = m;
+    focusUI.say("Subject found. It gets extra shapes.");
+  } catch (err) {
+    console.error(err);
+    if (token !== S.token) return;
+    focusUI.say("Couldn't run the AI model (" + (err && err.message ? err.message : "unknown error") + "). Using even detail instead. Check your connection, then nudge the slider to retry.", true);
+  } finally { el.focusBar.hidden = true; }
 }
 
 function triPoints(kind, X, Y, W, H) {
@@ -765,47 +1035,39 @@ function triPoints(kind, X, Y, W, H) {
 }
 
 function drawMosaic() {
-  const { cols, rows, shapes } = S.grid;
-  const s = Math.max(3, Math.ceil(1100 / Math.max(cols, rows)));
+  const { W, H, unit, shapes } = S.out;
+  const s = Math.max(1, 1100 / Math.max(W, H));
   const cv = el.mosaicCv;
-  cv.width = cols * s; cv.height = rows * s;
+  cv.width = Math.round(W * s); cv.height = Math.round(H * s);
   const x = cv.getContext("2d");
   x.fillStyle = el.slideBg.value; x.fillRect(0, 0, cv.width, cv.height);
-  const gap = +el.gap.value / 100, inset = (s * gap) / 2;
-  const outline = el.outline.checked;
-  x.lineWidth = Math.max(0.5, s * 0.03); x.lineJoin = "round";
-  for (const [c, r, w, h, R, G, B, kind] of shapes) {
+  const gapIn = ((+el.gap.value / 100) * unit * s) / 2;
+  const outline = el.outline.checked, lw = Math.max(0.5, unit * s * 0.03);
+  x.lineJoin = "round";
+  for (const [x0, y0, x1, y1, R, G, B, kind] of shapes) {
     const fill = `rgb(${R},${G},${B})`;
     x.fillStyle = fill;
-    const X = c * s + inset, Y = r * s + inset, W = w * s - 2 * inset, H = h * s - 2 * inset;
+    let X0 = x0 * s, Y0 = y0 * s, X1 = x1 * s, Y1 = y1 * s;
+    if (gapIn > 0) { const ins = Math.min(gapIn, 0.35 * Math.min(X1 - X0, Y1 - Y0)); X0 += ins; Y0 += ins; X1 -= ins; Y1 -= ins; }
+    else { X0 = Math.round(X0); Y0 = Math.round(Y0); X1 = Math.round(X1); Y1 = Math.round(Y1); }
     if (kind !== "r") {
-      const [p0, p1, p2] = triPoints(kind, X, Y, W, H);
+      const [p0, p1, p2] = triPoints(kind, X0, Y0, X1 - X0, Y1 - Y0);
       x.beginPath(); x.moveTo(...p0); x.lineTo(...p1); x.lineTo(...p2); x.closePath(); x.fill();
-      x.strokeStyle = outline ? "#fff" : fill; x.lineWidth = outline ? Math.max(0.5, s * 0.03) : 0.6; // the thin same-color stroke hides antialiasing seams
+      x.strokeStyle = outline ? "#fff" : fill; x.lineWidth = outline ? lw : 0.6; // a thin same-color stroke hides antialiasing seams
       x.stroke();
     } else {
-      x.fillRect(X, Y, W, H);
-      if (outline) { x.strokeStyle = "#fff"; x.lineWidth = Math.max(0.5, s * 0.03); x.strokeRect(X, Y, W, H); }
+      x.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
+      if (outline) { x.strokeStyle = "#fff"; x.lineWidth = lw; x.strokeRect(X0, Y0, X1 - X0, Y1 - Y0); }
     }
   }
 }
 
 function drawStats() {
-  const { cols, rows, shapes, covered, tris } = S.grid;
-  const total = cols * rows;
-  const delta = Math.round(100 * (1 - shapes.length / Math.max(1, covered)));
-  const cmp = delta >= 0 ? `${delta}% fewer` : `${-delta}% more`;
-  const items = [
-    ["Grid", `${cols} × ${rows} (${total.toLocaleString()} squares)`],
-    ["Shapes in the file", `${shapes.length.toLocaleString()} (${cmp}${tris ? `, ${tris.toLocaleString()} triangles` : ""})`],
-  ];
-  if (el.rmbg.checked && S.alpha) {
-    items.push(["Background removed", `${Math.round((100 * (total - covered)) / total)}% of squares`]);
-  }
+  const { items, count } = S.out;
   el.stats.innerHTML = items.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
-  if (shapes.length > 15000) {
+  if (count > 15000) {
     el.warn.hidden = false;
-    el.warn.textContent = "That's a lot of shapes. PowerPoint may open it slowly. Lower the squares or the color matching.";
+    el.warn.textContent = "That's a lot of shapes. PowerPoint may open it slowly. Lower the number of shapes.";
   } else el.warn.hidden = true;
 }
 
@@ -835,7 +1097,22 @@ function setView(v) {
 document.querySelectorAll("input[name=view]").forEach((r) => r.addEventListener("change", () => setView(r.value)));
 
 /* ----------------------------------------------------------------- controls */
-["precision", "colorp", "gap", "edge", "slideBg"].forEach((id) => el[id].addEventListener("input", schedule));
+["precision", "colorp", "gap", "edge", "slideBg", "shapesN", "focus"].forEach((id) => el[id].addEventListener("input", schedule));
+el.focus.addEventListener("change", () => { if (!S.focus) refreshFocus().then(schedule); });
+const MODE_HINTS = {
+  smart: "Analyzes the picture and spends shapes where the detail is. Flat areas get a few big shapes.",
+  grid: "A classic mosaic on an even grid of squares.",
+};
+function syncMode() {
+  const sm = modeNow() === "smart";
+  el.smartFields.hidden = !sm; el.gridFields.hidden = sm;
+  el.modeHint.textContent = MODE_HINTS[modeNow()];
+}
+document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => {
+  syncMode(); schedule(); if (modeNow() === "smart") refreshFocus().then(schedule);
+}));
+syncMode();
+
 el.rectOnly.addEventListener("change", schedule);
 el.outline.addEventListener("change", schedule);
 
@@ -858,41 +1135,39 @@ el.solidTol.addEventListener("input", () => {
 
 /* ------------------------------------------------------------------ download */
 el.dlBtn.addEventListener("click", async () => {
-  if (!S.grid) return;
+  if (!S.out) return;
   if (typeof PptxGenJS === "undefined") { el.dlMsg.textContent = "The PowerPoint library didn't load. Check your connection and reload."; return; }
   el.dlBtn.disabled = true; el.dlMsg.textContent = "Building…";
   await new Promise((r) => setTimeout(r, 30));
   try {
-    const { cols, rows, shapes } = S.grid;
-    // pick a cell size that is a whole number of EMU so neighbors tile with no hairlines
-    const cellEmu = Math.floor((SLIDE_LONG_SIDE_IN * EMU) / Math.max(cols, rows));
-    const cell = cellEmu / EMU;
+    const { W, H, unit, shapes } = S.out;
+    // whole-number EMU per unit, so neighboring shapes meet exactly with no hairlines
+    const emu = Math.floor((SLIDE_LONG_SIDE_IN * EMU) / Math.max(W, H));
     const pptx = new PptxGenJS();
-    pptx.defineLayout({ name: "MOSAIC", width: cell * cols, height: cell * rows });
+    pptx.defineLayout({ name: "MOSAIC", width: (emu * W) / EMU, height: (emu * H) / EMU });
     pptx.layout = "MOSAIC";
     pptx.title = "img2pptx mosaic";
     const slide = pptx.addSlide();
     slide.background = { color: el.slideBg.value.slice(1).toUpperCase() };
-    const gap = +el.gap.value / 100, inset = (cell * gap) / 2;
+    const gapIn = ((+el.gap.value / 100) * unit * emu) / 2;
     const outline = el.outline.checked;
     const hex = (n) => n.toString(16).padStart(2, "0");
     const FLIP = { BL: {}, TR: { flipH: true, flipV: true }, TL: { flipV: true }, BR: { flipH: true } };
-    for (const [c, r, w, h, R, G, B, kind] of shapes) {
+    for (const [x0, y0, x1, y1, R, G, B, kind] of shapes) {
+      let X0 = x0 * emu, Y0 = y0 * emu, X1 = x1 * emu, Y1 = y1 * emu;
+      if (gapIn > 0) { const ins = Math.min(gapIn, 0.35 * Math.min(X1 - X0, Y1 - Y0)); X0 += ins; Y0 += ins; X1 -= ins; Y1 -= ins; }
+      const geo = { x: X0 / EMU, y: Y0 / EMU, w: (X1 - X0) / EMU, h: (Y1 - Y0) / EMU };
       const color = (hex(R) + hex(G) + hex(B)).toUpperCase();
-      const ln = outline ? { color: "FFFFFF", width: 0.25 } : { type: "none" };
-      const x = c * cell + inset, y = r * cell + inset, ww = w * cell - 2 * inset, hh = h * cell - 2 * inset;
-      if (kind !== "r") {
-        slide.addShape(pptx.ShapeType.rtTriangle, { x, y, w: ww, h: hh, fill: { color }, line: ln, ...FLIP[kind] });
-      } else {
-        slide.addShape(pptx.ShapeType.rect, { x, y, w: ww, h: hh, fill: { color }, line: ln });
-      }
+      const line = outline ? { color: "FFFFFF", width: 0.25 } : { type: "none" };
+      if (kind !== "r") slide.addShape(pptx.ShapeType.rtTriangle, { ...geo, fill: { color }, line, ...FLIP[kind] });
+      else slide.addShape(pptx.ShapeType.rect, { ...geo, fill: { color }, line });
     }
     const fileName = `${S.name}_mosaic.pptx`;
     await pptx.writeFile({ fileName });
     el.dlMsg.textContent = `Saved ${fileName}`;
   } catch (err) {
     console.error(err);
-    el.dlMsg.textContent = "Something went wrong building the file. Try fewer squares.";
+    el.dlMsg.textContent = "Something went wrong building the file. Try fewer shapes.";
   } finally {
     el.dlBtn.disabled = false;
   }

@@ -253,7 +253,11 @@
 
         <div class="field">
           <label class="check"><input type="checkbox" id="rectOnly"> Rectangles only</label>
-          <p class="hint">Off, the page also uses triangles where a diagonal edge cuts through a block.</p>
+          <p class="hint">Off, the page also picks circles, lines of different widths and triangles, placing each where it helps most.</p>
+        </div>
+        <div class="field" id="funField">
+          <label class="check"><input type="checkbox" id="funShapes"> Also use pentagons and stars</label>
+          <p class="hint">These don't make the picture more accurate. They only change the look.</p>
         </div>
       </section>
 
@@ -370,7 +374,7 @@ const el = {
   srcCv: $("srcCv"), srcFrame: $("srcFrame"), mosaicCv: $("mosaicCv"),
   viewCutout: $("viewCutout"), stats: $("stats"), warn: $("warn"),
   dlBtn: $("dlBtn"), dlMsg: $("dlMsg"),
-  rectOnly: $("rectOnly"), modeHint: $("modeHint"), smartFields: $("smartFields"), gridFields: $("gridFields"),
+  rectOnly: $("rectOnly"), funShapes: $("funShapes"), funField: $("funField"), modeHint: $("modeHint"), smartFields: $("smartFields"), gridFields: $("gridFields"),
   shapesN: $("shapesN"), shapesVal: $("shapesVal"), focus: $("focus"), focusVal: $("focusVal"),
   focusStatus: $("focusStatus"), focusBar: $("focusBar"),
 };
@@ -384,6 +388,7 @@ const S = {
   token: 0,
   grid: null,        // { cols, rows, rects }
   view: "original",
+  ovGen: 0, ovTimer: null, ovRunning: false, ovPromise: Promise.resolve(),
 };
 
 /* ------------------------------------------------------------ empty state tiles */
@@ -787,7 +792,7 @@ function update() {
   el.solidTolVal.textContent = el.solidTol.value;
   el.shapesVal.textContent = budgetNow().toLocaleString();
   el.focusVal.textContent = el.focus.value + "%";
-  if (modeNow() === "smart") updateSmart(); else updateGrid();
+  if (modeNow() === "smart") updateSmart(); else { S.ovGen++; clearTimeout(S.ovTimer); S.ovRunning = false; updateGrid(); }
   drawMosaic();
   drawStats();
 }
@@ -818,7 +823,7 @@ function updateGrid() {
    A split is a vertical cut, a horizontal cut, or a diagonal cut into two triangles,
    whichever wins. Flat areas end up as a few big shapes, edges and detail as many small ones. */
 const AN_MAX = 400;
-const NCH = 8; // 0 weight, 1-3 premultiplied rgb, 4 alpha*255, 5 sum of squares, 6 plain alpha*255, 7 pixel count
+const NCH = 9; // 0 weight, 1-3 premultiplied rgb, 4 alpha*255, 5 sum of squares, 6 plain alpha*255, 7 pixel count, 8 alpha squared
 
 function analysis() {
   if (S.an) return S.an;
@@ -860,6 +865,7 @@ function buildSats(an, alphaA, focusA, strength, removing) {
   for (let k = 0; k < NCH; k++) { SAT.push(new Float64Array(W1 * (ah + 1))); RP.push(new Float64Array(W1 * ah)); }
   const [bR, bG, bB] = hexToRgb(el.slideBg.value);
   const acc = new Float64Array(NCH);
+  const px = { T0: new Float32Array(aw * ah), T1: new Float32Array(aw * ah), T2: new Float32Array(aw * ah), T3: new Float32Array(aw * ah), Wt: new Float32Array(aw * ah) };
   for (let y = 0; y < ah; y++) {
     acc.fill(0);
     for (let x = 0; x < aw; x++) {
@@ -869,14 +875,15 @@ function buildSats(an, alphaA, focusA, strength, removing) {
       else { const a = rgba[i + 3] / 255, ia = 1 - a; v0 = rgba[i] * a + bR * ia; v1 = rgba[i + 1] * a + bG * ia; v2 = rgba[i + 2] * a + bB * ia; v3 = 255; ua = 255; }
       const wg = focusA ? 1 + 6 * strength * (focusA[p] / 255) : 1;
       acc[0] += wg; acc[1] += wg * v0; acc[2] += wg * v1; acc[3] += wg * v2; acc[4] += wg * v3;
-      acc[5] += wg * (v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3); acc[6] += ua; acc[7] += 1;
+      acc[5] += wg * (v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3); acc[6] += ua; acc[7] += 1; acc[8] += wg * v3 * v3;
+      px.T0[p] = v0; px.T1[p] = v1; px.T2[p] = v2; px.T3[p] = v3; px.Wt[p] = wg;
       for (let k = 0; k < NCH; k++) {
         RP[k][y * W1 + x + 1] = acc[k];
         SAT[k][(y + 1) * W1 + x + 1] = SAT[k][y * W1 + x + 1] + acc[k];
       }
     }
   }
-  return { SAT, RP, W1 };
+  return { SAT, RP, W1, px };
 }
 
 function rectStat(Z, x0, y0, x1, y1, out) {
@@ -989,6 +996,194 @@ function smartShapes(an, Z, budget, rectOnly, removing, thr) {
   return { shapes, tris, coverage: area / (an.aw * an.ah) };
 }
 
+/* ======================================================================== extra shapes
+   After the blocks are placed, extra shapes are painted on top: circles, lines of any width,
+   triangles (and, if allowed, pentagons and stars). Each one is fitted to the picture: every
+   shape type tries random candidates where the error is biggest, the best ones are polished,
+   and whichever reduces the error most is kept. This runs in the background in small slices. */
+const OV = { enabled: true, frac: 0.65, base: ["line", "tri", "ellipse"], fun: ["pent", "star"], seed: 7 };
+const STAR_INNER = 0.382;
+
+function mulberry32(a) {
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// params: ellipse/pent/star [cx, cy, rx, ry, rot]; line [x1, y1, x2, y2, width]; tri [x1, y1, x2, y2, x3, y3]
+function shapePoly(type, p) {
+  if (type === "tri") return [[p[0], p[1]], [p[2], p[3]], [p[4], p[5]]];
+  if (type === "line") {
+    const dx = p[2] - p[0], dy = p[3] - p[1], L = Math.hypot(dx, dy) || 1e-9;
+    const nx = (-dy / L) * (p[4] / 2), ny = (dx / L) * (p[4] / 2);
+    return [[p[0] + nx, p[1] + ny], [p[2] + nx, p[3] + ny], [p[2] - nx, p[3] - ny], [p[0] - nx, p[1] - ny]];
+  }
+  const [cx, cy, rx, ry, rot] = p, c = Math.cos(rot), s = Math.sin(rot);
+  const n = type === "ellipse" ? 40 : type === "pent" ? 5 : 10, pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n - Math.PI / 2;
+    const k = type === "star" && i % 2 ? STAR_INNER : 1;
+    const ex = rx * k * Math.cos(a), ey = ry * k * Math.sin(a);
+    pts.push([cx + ex * c - ey * s, cy + ex * s + ey * c]);
+  }
+  return pts;
+}
+
+const SP = new Int32Array(60000), XS = new Float64Array(64);
+let spN = 0;
+function rasterize(poly, aw, ah) { // fills SP with (row, xStart, xEnd) spans using pixel centers
+  spN = 0;
+  let ymin = Infinity, ymax = -Infinity;
+  for (const q of poly) { if (q[1] < ymin) ymin = q[1]; if (q[1] > ymax) ymax = q[1]; }
+  const y0 = Math.max(0, Math.floor(ymin - 0.5)), y1 = Math.min(ah - 1, Math.ceil(ymax - 0.5)), n = poly.length;
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5; let k = 0;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const a = poly[j], b = poly[i];
+      if ((a[1] <= yc) !== (b[1] <= yc) && k < 60) XS[k++] = a[0] + ((yc - a[1]) * (b[0] - a[0])) / (b[1] - a[1]);
+    }
+    for (let i = 1; i < k; i++) { const v = XS[i]; let j = i - 1; while (j >= 0 && XS[j] > v) { XS[j + 1] = XS[j]; j--; } XS[j + 1] = v; }
+    for (let i = 0; i + 1 < k; i += 2) {
+      const xa = Math.max(0, Math.ceil(XS[i] - 0.5)), xb = Math.min(aw, Math.ceil(XS[i + 1] - 0.5));
+      if (xb > xa && spN + 3 <= SP.length) { SP[spN++] = y; SP[spN++] = xa; SP[spN++] = xb; }
+    }
+  }
+}
+
+// error reduction if this polygon is painted in its best single color (all sums come from row prefix sums)
+const GS = { sw: 0, s0: 0, s1: 0, s2: 0 };
+function gainOf(O, poly) {
+  for (const q of poly) if (q[0] < -0.5 || q[1] < -0.5 || q[0] > O.aw + 0.5 || q[1] > O.ah + 0.5) return -1; // keep shapes on the slide
+  rasterize(poly, O.aw, O.ah);
+  const { RP, W1 } = O.Z, EP = O.EP;
+  let sw = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, q = 0, q3 = 0, e = 0;
+  for (let i = 0; i < spN; i += 3) {
+    const b = SP[i] * W1, xa = SP[i + 1], xb = SP[i + 2];
+    sw += RP[0][b + xb] - RP[0][b + xa]; s0 += RP[1][b + xb] - RP[1][b + xa]; s1 += RP[2][b + xb] - RP[2][b + xa];
+    s2 += RP[3][b + xb] - RP[3][b + xa]; s3 += RP[4][b + xb] - RP[4][b + xa]; q += RP[5][b + xb] - RP[5][b + xa];
+    q3 += RP[8][b + xb] - RP[8][b + xa]; e += EP[b + xb] - EP[b + xa];
+  }
+  if (sw <= 1e-9) return 0;
+  GS.sw = sw; GS.s0 = s0; GS.s1 = s1; GS.s2 = s2;
+  const sse = q - q3 - (s0 * s0 + s1 * s1 + s2 * s2) / sw + (q3 - 510 * s3 + 65025 * sw);
+  return e - sse;
+}
+
+function rebuildRows(O, y0, y1) {
+  const { aw, EP, E } = O, W1 = aw + 1;
+  for (let y = Math.max(0, y0); y <= Math.min(O.ah - 1, y1); y++) {
+    let acc = 0; EP[y * W1] = 0;
+    for (let x = 0; x < aw; x++) { acc += E[y * aw + x]; EP[y * W1 + x + 1] = acc; }
+  }
+}
+
+function overlayState(an, Z, baseShapes) {
+  const { aw, ah } = an, n = aw * ah, px = Z.px;
+  const cR = new Uint8Array(n), cG = new Uint8Array(n), cB = new Uint8Array(n), cA = new Uint8Array(n);
+  const paint = (R, G, B, y, xa, xb) => { for (let x = xa; x < xb; x++) { const i = y * aw + x; cR[i] = R; cG[i] = G; cB[i] = B; cA[i] = 255; } };
+  for (const [x0, y0, x1, y1, R, G, B, kind] of baseShapes) {
+    if (kind === "r") for (let y = y0; y < y1; y++) paint(R, G, B, y, x0, x1);
+    else { rasterize(triPoints(kind, x0, y0, x1 - x0, y1 - y0), aw, ah); for (let i = 0; i < spN; i += 3) paint(R, G, B, SP[i], SP[i + 1], SP[i + 2]); }
+  }
+  const E = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const d0 = px.T0[i] - cR[i], d1 = px.T1[i] - cG[i], d2 = px.T2[i] - cB[i], d3 = px.T3[i] - cA[i];
+    E[i] = px.Wt[i] * (d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3);
+  }
+  const O = { aw, ah, Z, E, EP: new Float64Array((aw + 1) * ah) };
+  rebuildRows(O, 0, ah - 1);
+  return O;
+}
+
+// a resumable job: job.step(ms) keeps adding fitted shapes for about ms milliseconds
+function overlayJob(an, Z, baseShapes, count, types, seed) {
+  const rng = mulberry32(seed), O = overlayState(an, Z, baseShapes), { aw, ah } = O, W1 = aw + 1;
+  const gauss = () => { let u = 0; for (let i = 0; i < 4; i++) u += rng(); return (u - 2) * 1.7; };
+  const maxDim = Math.max(aw, ah), minDim = Math.min(aw, ah);
+  const rowTot = (y) => O.EP[y * W1 + aw];
+  const pickPoint = () => { // choose a pixel with probability proportional to its remaining error
+    let total = 0; for (let y = 0; y < ah; y++) total += rowTot(y);
+    if (total <= 0) return [rng() * aw, rng() * ah];
+    let t = rng() * total, y = 0; while (y < ah - 1 && t > rowTot(y)) { t -= rowTot(y); y++; }
+    let x = 0; while (x < aw - 1 && t > O.E[y * aw + x]) { t -= O.E[y * aw + x]; x++; }
+    return [x + rng(), y + rng()];
+  };
+  const randomShape = (type, c) => {
+    const s = Math.exp(Math.log(2.5) + rng() * (Math.log(0.3 * minDim) - Math.log(2.5)));
+    if (type === "line") {
+      const th = rng() * Math.PI, L = s * (1 + rng() * 3), w = Math.max(1.2, s * (0.1 + rng() * 0.5));
+      return [c[0] - (Math.cos(th) * L) / 2, c[1] - (Math.sin(th) * L) / 2, c[0] + (Math.cos(th) * L) / 2, c[1] + (Math.sin(th) * L) / 2, w];
+    }
+    if (type === "tri") { const pts = []; for (let i = 0; i < 3; i++) pts.push(c[0] + gauss() * s * 0.7, c[1] + gauss() * s * 0.7); return pts; }
+    return [c[0], c[1], s, Math.max(1.5, s * (0.45 + rng() * 0.55)), rng() * Math.PI];
+  };
+  const mutate = (type, p, step) => {
+    const q = p.slice(), k = (rng() * q.length) | 0, pos = 0.04 * maxDim * step;
+    if (type === "tri") q[k] += gauss() * pos;
+    else if (type === "line") { if (k < 4) q[k] += gauss() * pos; else q[4] = Math.max(1, q[4] * Math.exp(gauss() * 0.3 * step)); }
+    else { if (k < 2) q[k] += gauss() * pos; else if (k < 4) q[k] = Math.max(1.2, q[k] * Math.exp(gauss() * 0.3 * step)); else q[4] += gauss() * 0.5 * step; }
+    return q;
+  };
+  const job = { shapes: [], counts: {}, done: count <= 0, target: count, ms: 0 };
+  const per = Math.max(10, Math.ceil(48 / types.length));
+  const fitOne = () => {
+    const top = [];
+    for (const type of types) { // every type gets its own candidates and polishing; the best overall wins
+      let c = null;
+      for (let i = 0; i < per; i++) {
+        const p = randomShape(type, pickPoint()), g = gainOf(O, shapePoly(type, p));
+        if (!c || g > c.g) c = { type, p, g };
+      }
+      for (let it = 0; it < 24; it++) {
+        const q = mutate(type, c.p, Math.pow(0.93, it)), g = gainOf(O, shapePoly(type, q));
+        if (g > c.g) { c.p = q; c.g = g; }
+      }
+      top.push(c);
+    }
+    top.sort((a, b) => b.g - a.g);
+    const best = top[0];
+    if (!(best.g > 1e-6)) { job.done = true; return; }
+    gainOf(O, shapePoly(best.type, best.p)); // refills the spans and color sums for the winner
+    const cl = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    const R = cl(GS.s0 / GS.sw), G = cl(GS.s1 / GS.sw), B = cl(GS.s2 / GS.sw), T = Z.px;
+    let ymin = ah, ymax = 0, bx0 = aw, bx1 = 0;
+    for (let i = 0; i < spN; i += 3) {
+      const y = SP[i], xa = SP[i + 1], xb = SP[i + 2];
+      if (y < ymin) ymin = y; if (y > ymax) ymax = y; if (xa < bx0) bx0 = xa; if (xb > bx1) bx1 = xb;
+      for (let x = xa; x < xb; x++) {
+        const k = y * aw + x, d0 = T.T0[k] - R, d1 = T.T1[k] - G, d2 = T.T2[k] - B, d3 = T.T3[k] - 255;
+        O.E[k] = T.Wt[k] * (d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3);
+      }
+    }
+    rebuildRows(O, ymin, ymax);
+    job.shapes.push([bx0, ymin, bx1, ymax + 1, R, G, B, "o", { type: best.type, p: best.p }]);
+    job.counts[best.type] = (job.counts[best.type] || 0) + 1;
+    if (job.shapes.length >= count) job.done = true;
+  };
+  job.step = (ms) => {
+    const t0 = performance.now();
+    while (!job.done && performance.now() - t0 < ms) fitOne();
+    job.ms += performance.now() - t0;
+    return job.done;
+  };
+  return job;
+}
+
+const OV_NAMES = { ellipse: "circles", line: "lines", tri: "triangles", pent: "pentagons", star: "stars" };
+
+function composeSmart(base, job, removing, coverage, focusA, pending) {
+  const shapes = job ? base.shapes.concat(job.shapes) : base.shapes;
+  const parts = [];
+  if (base.tris) parts.push(`${base.tris.toLocaleString()} triangles`);
+  if (job) for (const [k, v] of Object.entries(job.counts)) parts.push(`${v.toLocaleString()} ${OV_NAMES[k]}`);
+  const items = [
+    ["Shapes in the file", `${shapes.length.toLocaleString()}${parts.length ? ` (${parts.join(", ")})` : ""}`],
+    ["Detail", focusA ? "Extra on the subject" : "Even across the picture"],
+  ];
+  if (removing) items.push(["Background removed", `${Math.round(100 * (1 - coverage))}% of the picture`]);
+  if (pending) items.push(["Adding extra shapes", `${job.shapes.length} of ${job.target}…`]);
+  return { shapes, items, count: shapes.length };
+}
+
 function updateSmart() {
   const an = analysis();
   const removing = !!(el.rmbg.checked && S.alpha);
@@ -996,13 +1191,39 @@ function updateSmart() {
   const strength = +el.focus.value / 100;
   const focusA = strength > 0 && S.focus ? downMask(S.focus) : null;
   const Z = buildSats(an, alphaA, focusA, strength, removing);
-  const res = smartShapes(an, Z, budgetNow(), el.rectOnly.checked, removing, +el.edge.value / 100);
-  const items = [
-    ["Shapes in the file", `${res.shapes.length.toLocaleString()}${res.tris ? ` (${res.tris.toLocaleString()} triangles)` : ""}`],
-    ["Detail", focusA ? "Extra on the subject" : "Even across the picture"],
-  ];
-  if (removing) items.push(["Background removed", `${Math.round(100 * (1 - res.coverage))}% of the picture`]);
-  S.out = { W: an.aw, H: an.ah, unit: Math.max(an.aw, an.ah) / 50, shapes: res.shapes, tris: res.tris, items, count: res.shapes.length };
+  const rectOnly = el.rectOnly.checked, N = budgetNow();
+  const nOv = OV.enabled && !rectOnly ? Math.round(N * OV.frac) : 0;
+  const base = smartShapes(an, Z, N - nOv, rectOnly, removing, +el.edge.value / 100);
+  const unit = Math.max(an.aw, an.ah) / 50;
+  const c0 = composeSmart(base, null, removing, base.coverage, focusA, false);
+  S.out = { W: an.aw, H: an.ah, unit, tris: base.tris, ...c0 };
+  S.ovRunning = false;
+  const gen = ++S.ovGen;
+  clearTimeout(S.ovTimer);
+  S.ovPromise = Promise.resolve();
+  if (nOv === 0) return;
+  // the blocks show right away; the extra shapes are fitted in the background after the sliders settle
+  S.ovRunning = true;
+  S.ovPromise = new Promise((resolve) => {
+    S.ovTimer = setTimeout(() => {
+      if (gen !== S.ovGen) return resolve();
+      const types = OV.base.concat(el.funShapes.checked ? OV.fun : []);
+      const job = overlayJob(an, Z, base.shapes, nOv, types, OV.seed);
+      let lastDraw = 0;
+      const tick = () => {
+        if (gen !== S.ovGen) return resolve();
+        const done = job.step(16);
+        const now = performance.now();
+        if (done || now - lastDraw > 140) {
+          lastDraw = now;
+          S.out = { W: an.aw, H: an.ah, unit, tris: base.tris, ...composeSmart(base, job, removing, base.coverage, focusA, !done) };
+          drawMosaic(); drawStats();
+        }
+        if (done) { S.ovRunning = false; resolve(); } else setTimeout(tick, 0);
+      };
+      tick();
+    }, 220);
+  });
 }
 
 async function refreshFocus(token = S.token) {
@@ -1044,9 +1265,17 @@ function drawMosaic() {
   const gapIn = ((+el.gap.value / 100) * unit * s) / 2;
   const outline = el.outline.checked, lw = Math.max(0.5, unit * s * 0.03);
   x.lineJoin = "round";
-  for (const [x0, y0, x1, y1, R, G, B, kind] of shapes) {
+  for (const [x0, y0, x1, y1, R, G, B, kind, geo] of shapes) {
     const fill = `rgb(${R},${G},${B})`;
     x.fillStyle = fill;
+    if (kind === "o") {
+      x.beginPath();
+      if (geo.type === "ellipse") x.ellipse(geo.p[0] * s, geo.p[1] * s, geo.p[2] * s, geo.p[3] * s, geo.p[4], 0, Math.PI * 2);
+      else shapePoly(geo.type, geo.p).forEach(([qx, qy], i) => (i ? x.lineTo(qx * s, qy * s) : x.moveTo(qx * s, qy * s)));
+      x.closePath(); x.fill();
+      x.strokeStyle = outline ? "#fff" : fill; x.lineWidth = outline ? lw : 0.6; x.stroke();
+      continue;
+    }
     let X0 = x0 * s, Y0 = y0 * s, X1 = x1 * s, Y1 = y1 * s;
     if (gapIn > 0) { const ins = Math.min(gapIn, 0.35 * Math.min(X1 - X0, Y1 - Y0)); X0 += ins; Y0 += ins; X1 -= ins; Y1 -= ins; }
     else { X0 = Math.round(X0); Y0 = Math.round(Y0); X1 = Math.round(X1); Y1 = Math.round(Y1); }
@@ -1105,7 +1334,7 @@ const MODE_HINTS = {
 };
 function syncMode() {
   const sm = modeNow() === "smart";
-  el.smartFields.hidden = !sm; el.gridFields.hidden = sm;
+  el.smartFields.hidden = !sm; el.gridFields.hidden = sm; el.funField.hidden = !sm;
   el.modeHint.textContent = MODE_HINTS[modeNow()];
 }
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => {
@@ -1114,6 +1343,7 @@ document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener(
 syncMode();
 
 el.rectOnly.addEventListener("change", schedule);
+el.funShapes.addEventListener("change", schedule);
 el.outline.addEventListener("change", schedule);
 
 el.rmbg.addEventListener("change", async () => {
@@ -1137,8 +1367,10 @@ el.solidTol.addEventListener("input", () => {
 el.dlBtn.addEventListener("click", async () => {
   if (!S.out) return;
   if (typeof PptxGenJS === "undefined") { el.dlMsg.textContent = "The PowerPoint library didn't load. Check your connection and reload."; return; }
-  el.dlBtn.disabled = true; el.dlMsg.textContent = "Building…";
+  el.dlBtn.disabled = true; el.dlMsg.textContent = S.ovRunning ? "Finishing the extra shapes…" : "Building…";
+  await S.ovPromise;           // wait for the background fitting, if it is still running
   await new Promise((r) => setTimeout(r, 30));
+  el.dlMsg.textContent = "Building…";
   try {
     const { W, H, unit, shapes } = S.out;
     // whole-number EMU per unit, so neighboring shapes meet exactly with no hairlines
@@ -1153,14 +1385,38 @@ el.dlBtn.addEventListener("click", async () => {
     const outline = el.outline.checked;
     const hex = (n) => n.toString(16).padStart(2, "0");
     const FLIP = { BL: {}, TR: { flipH: true, flipV: true }, TL: { flipV: true }, BR: { flipH: true } };
-    for (const [x0, y0, x1, y1, R, G, B, kind] of shapes) {
+    const inch = emu / EMU; // inches per analysis pixel
+    for (const [x0, y0, x1, y1, R, G, B, kind, geo] of shapes) {
+      if (kind === "o") {
+        const color = (hex(R) + hex(G) + hex(B)).toUpperCase(), fill = { color };
+        const ln = outline ? { color: "FFFFFF", width: 0.25 } : { type: "none" };
+        if (geo.type === "ellipse") {
+          const [cx, cy, rx, ry, rot] = geo.p;
+          slide.addShape(pptx.ShapeType.ellipse, { x: (cx - rx) * inch, y: (cy - ry) * inch, w: 2 * rx * inch, h: 2 * ry * inch, rotate: (rot * 180) / Math.PI, fill, line: ln });
+        } else if (geo.type === "line") {
+          const [lx1, ly1, lx2, ly2, lw] = geo.p;
+          slide.addShape(pptx.ShapeType.line, {
+            x: Math.min(lx1, lx2) * inch, y: Math.min(ly1, ly2) * inch, w: Math.abs(lx2 - lx1) * inch, h: Math.abs(ly2 - ly1) * inch,
+            flipV: (lx2 - lx1) * (ly2 - ly1) < 0, line: { color, width: Math.max(0.25, lw * inch * 72) },
+          });
+        } else { // triangle, pentagon, star: a custom polygon
+          const pts = shapePoly(geo.type, geo.p);
+          const bx = Math.min(...pts.map((q) => q[0])), by = Math.min(...pts.map((q) => q[1]));
+          const bw = Math.max(...pts.map((q) => q[0])) - bx, bh = Math.max(...pts.map((q) => q[1])) - by;
+          slide.addShape(pptx.ShapeType.custGeom, {
+            x: bx * inch, y: by * inch, w: Math.max(bw, 0.01) * inch, h: Math.max(bh, 0.01) * inch, fill, line: ln,
+            points: pts.map((q, i) => ({ x: (q[0] - bx) * inch, y: (q[1] - by) * inch, moveTo: i === 0 })).concat([{ close: true }]),
+          });
+        }
+        continue;
+      }
       let X0 = x0 * emu, Y0 = y0 * emu, X1 = x1 * emu, Y1 = y1 * emu;
       if (gapIn > 0) { const ins = Math.min(gapIn, 0.35 * Math.min(X1 - X0, Y1 - Y0)); X0 += ins; Y0 += ins; X1 -= ins; Y1 -= ins; }
-      const geo = { x: X0 / EMU, y: Y0 / EMU, w: (X1 - X0) / EMU, h: (Y1 - Y0) / EMU };
+      const box = { x: X0 / EMU, y: Y0 / EMU, w: (X1 - X0) / EMU, h: (Y1 - Y0) / EMU };
       const color = (hex(R) + hex(G) + hex(B)).toUpperCase();
       const line = outline ? { color: "FFFFFF", width: 0.25 } : { type: "none" };
-      if (kind !== "r") slide.addShape(pptx.ShapeType.rtTriangle, { ...geo, fill: { color }, line, ...FLIP[kind] });
-      else slide.addShape(pptx.ShapeType.rect, { ...geo, fill: { color }, line });
+      if (kind !== "r") slide.addShape(pptx.ShapeType.rtTriangle, { ...box, fill: { color }, line, ...FLIP[kind] });
+      else slide.addShape(pptx.ShapeType.rect, { ...box, fill: { color }, line });
     }
     const fileName = `${S.name}_mosaic.pptx`;
     await pptx.writeFile({ fileName });
@@ -1173,7 +1429,8 @@ el.dlBtn.addEventListener("click", async () => {
   }
 });
 
-window.__S = S; // handy for debugging in the console
+window.__S = S;
+window.__OV = OV; // handy for debugging in the console
 </script>
 </body>
 </html>

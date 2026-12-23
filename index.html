@@ -2,359 +2,420 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>img2pptx – turn a picture into a slide made of squares</title>
-<meta name="description" content="Turn any image into a PowerPoint slide made of colored squares. Live preview, background removal, runs entirely in your browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>img2pptx – turn any picture into a PowerPoint made of shapes</title>
+<meta name="description" content="Turn any picture into a PowerPoint slide made of colored shapes. AI finds the subject, removes the background and spends shapes where the detail is. Runs in your browser.">
+<meta name="theme-color" content="#141414">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23141414'/%3E%3Crect x='6' y='6' width='9' height='9' rx='2' fill='%238c52ff'/%3E%3Crect x='17' y='6' width='9' height='9' rx='2' fill='%23fff'/%3E%3Crect x='6' y='17' width='9' height='9' rx='2' fill='%23fff'/%3E%3Crect x='17' y='17' width='9' height='9' rx='2' fill='%238c52ff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800&family=Outfit:wght@300;400;500;600;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --paper: #eceff3;
-    --panel: #ffffff;
-    --ink: #1c2633;
-    --muted: #5a6779;
-    --line: #d3dae3;
-    --accent: #2754de;
-    --accent-ink: #ffffff;
-    --accent-soft: #e3eaff;
-    --warn: #9a5b00;
-    --err: #b3261e;
-    --check-a: #ffffff;
-    --check-b: #dfe4ea;
-    --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --font-head: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #11161c;
-      --panel: #1a212a;
-      --ink: #e7ebf1;
-      --muted: #98a4b4;
-      --line: #2c3743;
-      --accent: #7b9bff;
-      --accent-ink: #0d1530;
-      --accent-soft: #232f55;
-      --warn: #e0a64a;
-      --err: #ff8a80;
-      --check-a: #2a323c;
-      --check-b: #222a33;
-    }
+    color-scheme: dark;
+    --bg: #141414;
+    --card: #1e1e1e;
+    --card-hi: #272727;
+    --line: #2e2e2e;
+    --ink: #ffffff;
+    --muted: #8d8d8d;
+    --faint: #434343;
+    --accent: #8c52ff;
+    --accent-hi: #9d6bff;
+    --accent-text: #b393ff;
+    --accent-dim: #2c2143;
+    --err: #ff8f8f;
+    --radius: clamp(22px, 2.6vw, 44px);
+    --font: "Outfit", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-logo: "Archivo", "Outfit", system-ui, sans-serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
   }
   [hidden] { display: none !important; }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font: 400 15px/1.5 var(--font-body);
+    margin: 0; min-height: 100dvh; color: var(--ink); background: var(--bg);
+    background-image: radial-gradient(70vw 55vh at 8% -12%, rgba(140, 82, 255, .13), transparent 62%);
+    background-repeat: no-repeat;
+    font: 400 16px/1.45 var(--font);
+    -webkit-font-smoothing: antialiased;
   }
-  button, input, select { font: inherit; color: inherit; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accent-text); outline-offset: 3px; border-radius: 8px; }
 
-  .wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 56px; }
+  /* ---------- logo ---------- */
+  .logo { font: 800 clamp(26px, 2.3vw, 40px)/1 var(--font-logo); letter-spacing: -.025em; color: var(--accent); text-decoration: none; display: inline-block; background: none; border: 0; padding: 0; }
+  .logo b { color: #fff; font-weight: 800; }
 
-  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 24px; }
-  h1 {
-    margin: 0;
-    font: 800 clamp(30px, 4.2vw, 46px)/1.02 var(--font-head);
-    letter-spacing: -0.02em;
+  /* ---------- buttons ---------- */
+  .pill {
+    display: inline-flex; align-items: center; justify-content: center; gap: .55em;
+    border: 0; border-radius: 999px; background: var(--accent); color: #fff;
+    font: 800 clamp(20px, 2.1vw, 40px)/1 var(--font); letter-spacing: -.01em;
+    transition: transform .2s var(--ease), background .2s, box-shadow .25s, color .2s, opacity .2s;
   }
-  .sub { margin: 8px 0 0; color: var(--muted); max-width: 52ch; }
-  .privacy { margin: 0; color: var(--muted); font-size: 13.5px; max-width: 34ch; text-align: right; }
-
-  .app { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
-
-  .controls {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 4px 20px 20px;
-    position: sticky; top: 16px;
-    max-height: calc(100vh - 32px);
-    overflow: auto;
+  .pill:hover:not(:disabled) { background: var(--accent-hi); transform: translateY(-2px); box-shadow: 0 14px 44px -10px rgba(140, 82, 255, .65); }
+  .pill:active:not(:disabled) { transform: translateY(0) scale(.985); }
+  .pill:disabled { background: var(--accent-dim); color: var(--faint); cursor: not-allowed; }
+  .pill svg { width: 1em; height: 1em; flex: none; }
+  .ghost {
+    background: none; border: 0; padding: .15em .1em; font: 800 clamp(20px, 2.1vw, 40px)/1 var(--font); letter-spacing: -.01em;
+    color: #fff; transition: color .2s, transform .2s var(--ease), text-shadow .25s; white-space: nowrap;
   }
-  .group { padding: 18px 0; border-bottom: 1px solid var(--line); }
-  .group:last-of-type { border-bottom: 0; }
-  .group h2 { margin: 0 0 12px; font: 700 15px/1.2 var(--font-head); letter-spacing: 0.005em; }
-  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .row label { font-weight: 500; }
-  .val { font-variant-numeric: tabular-nums; font-weight: 600; }
-  .hint { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-  .field + .field { margin-top: 16px; }
-
-  input[type=range] { width: 100%; margin: 8px 0 0; accent-color: var(--accent); height: 22px; }
-
-  .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
-  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .track { width: 40px; height: 22px; border-radius: 11px; background: var(--line); position: relative; flex: none; transition: background .15s; }
-  .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
-  .switch input:checked + .track { background: var(--accent); }
-  .switch input:checked + .track::after { transform: translateX(18px); }
-  .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-
-  .methods { display: grid; gap: 8px; margin-top: 14px; }
-  .method { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
-  .method input { position: absolute; opacity: 0; }
-  .method b { display: block; font-weight: 600; }
-  .method span { display: block; color: var(--muted); font-size: 13px; }
-  .method:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-  .method:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-  .bgstatus { margin: 12px 0 0; font-size: 13px; color: var(--muted); min-height: 1.5em; }
-  .bgstatus.err { color: var(--err); }
-  progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent); }
-
-  .check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-  .check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
-  input[type=color] { width: 44px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
-
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
-    padding: 9px 16px; font-weight: 600; cursor: pointer;
+  .ghost:hover:not(:disabled) { transform: translateY(-2px); text-shadow: 0 0 28px rgba(179, 147, 255, .6); }
+  .ghost:disabled { color: var(--faint); cursor: not-allowed; }
+  .ghost[aria-pressed="true"] { color: var(--accent); }
+  .upload[data-phase="removing"] .ghost:disabled { color: #fff; cursor: progress; }
+  .link {
+    background: var(--card); border: 1px solid var(--line); color: #d6d6d6; border-radius: 999px;
+    padding: 8px 16px; font: 500 14px/1 var(--font); transition: border-color .2s, color .2s, background .2s;
   }
-  .btn:hover { border-color: var(--accent); }
-  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .btn.primary:hover { filter: brightness(1.08); }
-  .btn[disabled] { opacity: .5; cursor: not-allowed; filter: none; }
-  .btn.small { padding: 6px 12px; font-size: 13.5px; }
+  .link:hover { border-color: var(--accent); color: #fff; }
 
-  /* ---- stage ---- */
-  .stage-wrap { min-width: 0; }
+  /* ================= UPLOAD SCREEN ================= */
+  .upload {
+    min-height: 100dvh; padding: clamp(18px, 2.4vw, 44px) 0 clamp(18px, 3vh, 40px);
+    padding-left: max(clamp(18px, 2.4vw, 44px), env(safe-area-inset-left)); padding-right: max(clamp(18px, 2.4vw, 44px), env(safe-area-inset-right));
+    display: grid; grid-template-rows: auto 1fr; animation: enter .55s var(--ease) both;
+  }
+  .upload-main { width: min(100%, 1640px); margin: 0 auto; display: flex; flex-direction: column; justify-content: center; gap: clamp(14px, 2.6vh, 30px); padding-block: clamp(10px, 2vh, 30px); }
+  .upload-main > * { width: min(100%, 1560px); margin-inline: auto; }
   .drop {
-    border: 2px dashed var(--line);
-    border-radius: 10px;
-    background: var(--panel);
-    min-height: 480px;
-    display: grid; place-items: center;
-    text-align: center;
-    padding: 32px;
-    transition: border-color .15s, background .15s;
+    position: relative; height: clamp(300px, 58vh, 680px); background: var(--card); border-radius: var(--radius); overflow: hidden;
+    display: grid; place-items: center; text-align: center; isolation: isolate;
+    transition: box-shadow .3s var(--ease), background .3s;
   }
-  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
-  .drop h2 { margin: 0 0 6px; font: 700 clamp(22px, 2.6vw, 30px)/1.15 var(--font-head); letter-spacing: -0.01em; }
-  .drop p { margin: 0 0 20px; color: var(--muted); }
-  .drop .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-  .drop .tiles { display: grid; grid-template-columns: repeat(8, 14px); gap: 2px; justify-content: center; margin: 0 auto 22px; }
-  .drop .tiles i { width: 14px; height: 14px; display: block; }
-
-  .stage { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  figure { margin: 0; min-width: 0; }
-  .cap { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; margin-bottom: 8px; }
-  .cap b { font: 700 15px/1.2 var(--font-head); }
-  .cap small { color: var(--muted); font-size: 13px; }
-  .frame { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
-  .frame canvas { display: block; width: 100%; height: auto; border-radius: 4px; }
-  .frame.checker canvas {
-    background-color: var(--check-a);
-    background-image:
-      linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%),
-      linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%);
-    background-size: 16px 16px;
-    background-position: 0 0, 8px 8px;
+  .drop.over { background: #221c33; box-shadow: inset 0 0 0 3px var(--accent), 0 0 90px -10px rgba(140, 82, 255, .45); }
+  .drop-hit { position: absolute; inset: 0; z-index: 1; background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
+  .drop-hit:focus-visible { outline-offset: -6px; border-radius: var(--radius); }
+  .drop-hit:disabled { cursor: default; }
+  .drop-empty { display: grid; justify-items: center; gap: clamp(8px, 1.4vh, 16px); padding-bottom: clamp(26px, 6vh, 70px); transition: opacity .35s var(--ease), transform .35s var(--ease); }
+  .up-icon { width: clamp(72px, 9.4vw, 188px); height: auto; fill: none; stroke: var(--accent); stroke-width: 10.5; stroke-linecap: round; stroke-linejoin: round; animation: bob 3.4s ease-in-out infinite; }
+  .drop.over .up-icon { animation: none; transform: translateY(-10px) scale(1.06); transition: transform .3s var(--ease); }
+  .drop-title { margin: 0; font: 800 clamp(26px, 2.8vw, 54px)/1.1 var(--font); letter-spacing: -.01em; color: var(--accent); }
+  .drop-hint { position: absolute; left: 0; right: 0; bottom: clamp(18px, 4.2vh, 44px); margin: 0; font: 300 clamp(14px, 1.35vw, 26px)/1.2 var(--font); color: var(--muted); }
+  .sample {
+    position: relative; z-index: 2; margin-top: 6px; background: none; border: 0; color: var(--accent-text);
+    font: 500 clamp(15px, 1.1vw, 20px)/1 var(--font); padding: 9px 16px; border-radius: 999px; transition: background .2s;
   }
-  #mosaicCv { image-rendering: pixelated; }
+  .sample:hover { background: rgba(140, 82, 255, .14); }
 
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
-  .seg label { position: relative; padding: 5px 12px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
-  .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-  .seg label:has(input:checked) { background: var(--accent); color: var(--accent-ink); }
-  .seg label:has(input:disabled) { opacity: .45; cursor: not-allowed; }
-  .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .drop-preview { position: absolute; inset: clamp(14px, 2.2vw, 36px); display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .45s var(--ease), filter .45s, transform .6s var(--ease); transform: scale(.985); }
+  .drop-preview canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 6px; display: block; }
+  .upload[data-phase="ready"] .drop-preview, .upload[data-phase="removed"] .drop-preview,
+  .upload[data-phase="removing"] .drop-preview, .upload[data-phase="analyzing"] .drop-preview { opacity: 1; transform: none; }
+  .upload[data-phase="removing"] .drop-preview, .upload[data-phase="analyzing"] .drop-preview { opacity: .3; filter: saturate(.55); }
+  .upload[data-phase="ready"] .drop-empty, .upload[data-phase="removed"] .drop-empty,
+  .upload[data-phase="removing"] .drop-empty, .upload[data-phase="analyzing"] .drop-empty { opacity: 0; transform: scale(.96); pointer-events: none; position: absolute; }
+  .upload[data-phase="reading"] .drop-hint, .upload[data-phase="reading"] .sample { opacity: 0; }
+  .upload[data-phase="ready"] .drop-hit, .upload[data-phase="removed"] .drop-hit,
+  .upload[data-phase="removing"] .drop-hit, .upload[data-phase="analyzing"] .drop-hit, .upload[data-phase="reading"] .drop-hit { pointer-events: none; }
+  .upload[data-phase="ready"] .drop-hint, .upload[data-phase="removed"] .drop-hint,
+  .upload[data-phase="removing"] .drop-hint, .upload[data-phase="analyzing"] .drop-hint { opacity: 0; }
 
-  .bar {
-    margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+  /* a soft light sweeps over the picture while the AI works */
+  .scan { position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0; background: linear-gradient(105deg, transparent 35%, rgba(179, 147, 255, .16) 50%, transparent 65%); background-size: 250% 100%; }
+  .upload[data-phase="removing"] .scan, .upload[data-phase="analyzing"] .scan { opacity: 1; animation: sweep 2.2s linear infinite; }
+
+  .change { position: absolute; z-index: 3; top: clamp(12px, 1.6vw, 24px); right: clamp(12px, 1.6vw, 24px); opacity: 0; pointer-events: none; transition: opacity .3s; background: rgba(20, 20, 20, .7); backdrop-filter: blur(8px); }
+  .upload[data-phase="ready"] .change, .upload[data-phase="removed"] .change { opacity: 1; pointer-events: auto; }
+
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: clamp(8px, 1.3vh, 14px); overflow: hidden; z-index: 4; background: rgba(255, 255, 255, .04); }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 0 999px 999px 0; transition: width .4s var(--ease); }
+  .bar.indet i { width: 38%; transition: none; animation: slide 1.15s var(--ease) infinite; }
+  .bar.inline { position: relative; height: 6px; border-radius: 999px; margin-top: 10px; background: rgba(255, 255, 255, .08); }
+  .bar.inline i { border-radius: 999px; }
+
+  .actions { display: flex; align-items: stretch; gap: clamp(14px, 2.2vw, 40px); height: clamp(62px, 11vh, 124px); }
+  .actions .ghost { align-self: center; flex: none; padding-inline: clamp(2px, .4vw, 8px) clamp(4px, 1vw, 20px); }
+  .actions .pill { flex: 1; height: 100%; font-size: clamp(22px, 2.3vw, 44px); }
+  .analyzing { margin: 0 auto; text-align: center; font: 800 clamp(22px, 2.7vw, 52px)/1.1 var(--font); color: var(--accent); letter-spacing: -.01em; height: clamp(62px, 10.5vh, 118px); display: grid; place-items: center; }
+  .analyzing span { position: relative; }
+  .analyzing span::after { content: ""; position: absolute; left: 100%; top: 0; animation: dots 1.4s steps(4) infinite; }
+  .sub { margin: -6px auto 0; text-align: center; min-height: 1.5em; font: 300 clamp(14px, 1.15vw, 20px)/1.4 var(--font); color: var(--muted); }
+  .sub.err { color: var(--err); }
+  .upload[data-phase="analyzing"] .actions { display: none; }
+  .upload:not([data-phase="analyzing"]) .analyzing { display: none; }
+
+  /* ================= RESULT SCREEN ================= */
+  .result {
+    height: 100dvh; display: grid; grid-template-columns: minmax(310px, 26vw) minmax(0, 1fr); gap: clamp(18px, 2.6vw, 48px);
+    padding: clamp(16px, 2.4vw, 44px) clamp(16px, 2.4vw, 44px) clamp(14px, 2vw, 36px);
+    animation: enter .6s var(--ease) both;
   }
-  .stats { display: flex; gap: 8px 28px; flex-wrap: wrap; margin: 0; }
-  .stats div { min-width: 0; }
-  .stats dt { color: var(--muted); font-size: 13px; }
-  .stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .warn { color: var(--warn); font-size: 13.5px; margin: 10px 0 0; }
-  .dl { display: flex; align-items: center; gap: 12px; }
-  .dlmsg { color: var(--muted); font-size: 13.5px; }
+  .side { display: flex; flex-direction: column; min-height: 0; max-width: 480px; }
+  .side-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: clamp(12px, 2.4vh, 28px); }
+  .side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 30px 2px; margin-right: -10px; scrollbar-width: thin; scrollbar-color: #333 transparent; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); }
+  .side-foot { padding-top: 14px; display: grid; gap: 8px; }
+  .side-foot .pill { height: clamp(58px, 8.4vh, 84px); font-size: clamp(19px, 1.7vw, 28px); width: 100%; }
+  .dlmsg { margin: 0; min-height: 1.3em; text-align: center; font: 300 14px/1.3 var(--font); color: var(--muted); }
+  .warn { margin: 0; color: #f2b45a; font: 400 13.5px/1.4 var(--font); }
 
-  footer { margin-top: 36px; color: var(--muted); font-size: 13px; max-width: 80ch; }
-  footer a { color: inherit; }
+  .ctl { padding-bottom: clamp(14px, 2.4vh, 26px); }
+  .ctl-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .ctl-row label, .ctl-row .lbl { font: 800 clamp(20px, 1.75vw, 30px)/1.15 var(--font); letter-spacing: -.01em; }
+  .ctl-row output { font: 800 clamp(20px, 1.75vw, 30px)/1.15 var(--font); color: var(--accent); font-variant-numeric: tabular-nums; }
+  .ctl.sm .ctl-row label, .ctl.sm .ctl-row output, .ctl.sm .ctl-row .lbl { font-size: 17px; font-weight: 600; }
+  .ctl.sm .ctl-row output { color: var(--accent-text); font-weight: 600; }
+  .hint { margin: 2px 0 0; font: 300 14px/1.45 var(--font); color: var(--muted); text-wrap: pretty; }
+  .ctl-status { margin: 8px 0 0; font: 400 13.5px/1.4 var(--font); color: var(--accent-text); min-height: 1.3em; }
+  .ctl-status.err { color: var(--err); }
 
-  @media (max-width: 1020px) {
-    .app { grid-template-columns: 1fr; }
-    .controls { position: static; max-height: none; order: 2; }
-    .stage-wrap { order: 1; }
-    .privacy { text-align: left; }
+  /* sliders: white track, purple fill and thumb */
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 6px 0 0; background: transparent; --p: 50%; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--accent) var(--p), rgba(255, 255, 255, .88) var(--p)); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .88); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--accent); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -11px; border-radius: 50%; background: var(--accent); border: 0; box-shadow: 0 0 0 0 rgba(140, 82, 255, .3); transition: box-shadow .2s, transform .2s var(--ease); }
+  input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); border: 0; transition: box-shadow .2s; }
+  input[type=range]:hover::-webkit-slider-thumb { box-shadow: 0 0 0 7px rgba(140, 82, 255, .22); }
+  input[type=range]:active::-webkit-slider-thumb { box-shadow: 0 0 0 11px rgba(140, 82, 255, .28); transform: scale(1.08); }
+  input[type=range]:focus-visible { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--accent-text); }
+  input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--accent-text); }
+
+  /* toggle rows */
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; cursor: pointer; border-top: 1px solid var(--line); }
+  .toggle .t-text { display: grid; gap: 1px; }
+  .toggle .t-name { font: 600 17px/1.2 var(--font); }
+  .toggle .t-sub { font: 300 13.5px/1.35 var(--font); color: var(--muted); }
+  .toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .sw { flex: none; width: 48px; height: 28px; border-radius: 999px; background: #343434; position: relative; transition: background .25s; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .28s var(--ease); box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+  .toggle input:checked + .sw { background: var(--accent); }
+  .toggle input:checked + .sw::after { transform: translateX(20px); }
+  .toggle input:focus-visible + .sw { outline: 3px solid var(--accent-text); outline-offset: 3px; }
+  .toggle.first { border-top: 0; }
+
+  /* accordions */
+  details.more { border-top: 1px solid var(--line); }
+  details.more summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 15px 0; font: 800 clamp(18px, 1.45vw, 24px)/1.2 var(--font); cursor: pointer; border-radius: 8px; }
+  details.more summary::-webkit-details-marker { display: none; }
+  details.more summary::after { content: ""; width: 10px; height: 10px; border-right: 3px solid var(--accent); border-bottom: 3px solid var(--accent); transform: rotate(45deg) translateY(-2px); transition: transform .3s var(--ease); margin-right: 4px; }
+  details.more[open] summary::after { transform: rotate(-135deg); }
+  details.more .inner { padding: 0 0 18px; }
+  details.more .inner > .ctl:last-child { padding-bottom: 0; }
+
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 4px; background: var(--card); border-radius: 999px; }
+  .seg.grid2 { grid-auto-flow: row; grid-template-columns: 1fr 1fr; border-radius: 20px; }
+  .seg label { position: relative; text-align: center; padding: 9px 8px; border-radius: 999px; font: 500 14.5px/1.1 var(--font); color: #c9c9c9; cursor: pointer; transition: background .2s, color .2s; }
+  .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .seg label:has(input:checked) { background: var(--accent); color: #fff; font-weight: 600; }
+  .seg label:has(input:disabled) { opacity: .4; cursor: not-allowed; }
+  .seg label:has(input:focus-visible) { outline: 3px solid var(--accent-text); outline-offset: 2px; }
+  .seg.sm label { padding: 5px 13px; font-size: 13.5px; }
+
+  .colorrow { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
+  .colorrow label { font: 600 17px/1.2 var(--font); }
+  input[type=color] { width: 48px; height: 30px; padding: 0; border: 2px solid #3a3a3a; border-radius: 10px; background: none; cursor: pointer; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 7px; }
+
+  /* preview cards */
+  .stage { display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(6px, 1.2vh, 14px); min-height: 0; min-width: 0; }
+  .fig { margin: 0; display: flex; flex-direction: column; min-height: 0; min-width: 0; animation: rise .7s var(--ease) both; }
+  .fig:nth-child(2) { animation-delay: .1s; }
+  .card { position: relative; flex: 1; min-height: 0; background: var(--card); border-radius: var(--radius); overflow: hidden; }
+  .cv { position: absolute; inset: clamp(10px, 1.5vw, 26px); display: flex; align-items: center; justify-content: center; }
+  .cv canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; border-radius: 4px; cursor: zoom-in; }
+  .cap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 8px 4px 0 clamp(10px, 1.3vw, 22px); }
+  .cap h2 { margin: 0; font: 800 clamp(16px, 1.3vw, 22px)/1.1 var(--font); color: var(--accent-text); letter-spacing: -.005em; }
+  .stats { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; min-width: 0; }
+  .chip { display: inline-flex; gap: 7px; align-items: baseline; background: var(--card); border-radius: 999px; padding: 5px 13px; font: 300 13px/1.2 var(--font); color: var(--muted); max-width: 100%; }
+  .chip b { font-weight: 600; color: #eaeaea; }
+
+  /* toast + lightbox */
+  .toast { position: fixed; z-index: 60; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translate(-50%, 30px); opacity: 0; pointer-events: none; width: max-content; max-width: min(92vw, 620px); background: var(--card-hi); border: 1px solid #3a3a3a; border-radius: 18px; padding: 14px 20px; font: 400 15px/1.45 var(--font); box-shadow: 0 20px 60px rgba(0, 0, 0, .55); transition: opacity .3s, transform .4s var(--ease); }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(10, 10, 10, .9); backdrop-filter: blur(14px); display: grid; place-items: center; padding: 4vmin; animation: fade .25s both; }
+  .lightbox img { max-width: 100%; max-height: 100%; border-radius: 14px; box-shadow: 0 30px 90px rgba(0, 0, 0, .6); background: var(--card); animation: pop .35s var(--ease) both; }
+  .lightbox button { position: absolute; top: 18px; right: 18px; width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--card-hi); font-size: 22px; line-height: 1; }
+  .lightbox button:hover { background: var(--accent); }
+
+  @keyframes enter { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(26px) scale(.985); } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.94); } }
+  @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(270%); } }
+  @keyframes sweep { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+
+  /* ---------- small screens ---------- */
+  @media (max-width: 1000px) {
+    .result { height: auto; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-bottom: 0; }
+    .side { display: contents; }
+    .side-head { order: -2; margin: 0; }
+    .stage { order: -1; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: 14px; }
+    .card { flex: none; aspect-ratio: 4 / 3; }
+    .side-scroll { order: 1; overflow: visible; margin: 0; padding: 4px 0 24px; -webkit-mask-image: none; mask-image: none; }
+    .side-foot { order: 2; position: sticky; bottom: 0; z-index: 5; margin: 0 calc(-1 * clamp(16px, 2.4vw, 44px)); padding: 14px clamp(16px, 2.4vw, 44px) max(16px, env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 72%, transparent); }
+    .cap { flex-wrap: wrap; }
+    .stats { justify-content: flex-start; width: 100%; }
   }
-  @media (max-width: 700px) {
-    .stage { grid-template-columns: 1fr; }
-    .wrap { padding: 20px 14px 40px; }
-    .drop { min-height: 340px; }
+  @media (max-width: 640px) {
+    .drop { height: clamp(260px, 46vh, 460px); }
+    .actions { height: 64px; gap: 10px; }
+    .actions .ghost { font-size: 18px; padding-inline: 2px; }
+    .actions .pill { font-size: 20px; }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
 </head>
-<body>
-<div class="wrap">
-  <header>
-    <div>
-      <h1>img2pptx</h1>
-      <p class="sub">Turn a picture into a PowerPoint slide built from colored shapes. Smart mode analyzes the picture and spends shapes where the detail is, so the file stays light.</p>
+<body data-screen="upload">
+<noscript><p style="padding:24px">img2pptx needs JavaScript to run.</p></noscript>
+
+<!-- ============ screen 1: upload, remove background, analyze ============ -->
+<section class="upload screen" id="sUpload" data-phase="empty" aria-label="Upload an image">
+  <header><a class="logo" href="#" id="logoTop" aria-label="img2pptx, start over"><span>img</span><b>2</b><span>pptx</span></a></header>
+  <div class="upload-main">
+    <div class="drop" id="drop">
+      <div class="scan" aria-hidden="true"></div>
+      <div class="drop-preview"><canvas id="stageCv" aria-label="Your image"></canvas></div>
+      <div class="drop-empty">
+        <svg class="up-icon" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 62V17"/><path d="M30 35 50 15 70 35"/><path d="M14 58v8a16 16 0 0 0 16 16h40a16 16 0 0 0 16-16v-8"/></svg>
+        <h1 class="drop-title" id="dropTitle">Upload an image</h1>
+        <button class="sample" id="sampleBtn" type="button">or try a sample</button>
+      </div>
+      <p class="drop-hint">Paste, drag or click on this box</p>
+      <button class="drop-hit" id="pickBtn" type="button" aria-label="Upload an image. You can also paste or drag one onto the page."></button>
+      <button class="link change" id="changeBtn" type="button">Change image</button>
+      <div class="bar" id="cardBar" hidden><i></i></div>
     </div>
-    <p class="privacy">Your image stays in this browser tab. Nothing is uploaded.</p>
-  </header>
-
-  <div class="app">
-    <aside class="controls" aria-label="Settings">
-      <section class="group">
-        <h2>Image</h2>
-        <div class="row">
-          <span id="fileName" class="hint" style="margin:0">No image yet</span>
-          <button class="btn small" id="changeBtn" type="button">Choose image</button>
-        </div>
-      </section>
-
-      <section class="group">
-        <h2>Detail</h2>
-        <div class="seg" role="radiogroup" aria-label="Mode">
-          <label><input type="radio" name="mode" value="smart" checked>Smart</label>
-          <label><input type="radio" name="mode" value="grid">Grid</label>
-        </div>
-        <p class="hint" id="modeHint" style="margin:8px 0 14px"></p>
-
-        <div id="smartFields">
-          <div class="field">
-            <div class="row"><label for="shapesN">Number of shapes</label><span class="val" id="shapesVal">370</span></div>
-            <input type="range" id="shapesN" min="0" max="100" step="1" value="55">
-            <p class="hint">More shapes, more detail. The page puts them where the picture needs them.</p>
-          </div>
-          <div class="field">
-            <div class="row"><label for="focus">Subject focus (AI)</label><span class="val" id="focusVal">60%</span></div>
-            <input type="range" id="focus" min="0" max="100" step="1" value="60">
-            <p class="hint">An AI model finds the main subject so it gets extra shapes. 0 turns the AI off.</p>
-            <p class="bgstatus" id="focusStatus" role="status" aria-live="polite"></p>
-            <progress id="focusBar" max="100" value="0" hidden></progress>
-          </div>
-        </div>
-
-        <div id="gridFields" hidden>
-          <div class="field">
-            <div class="row"><label for="precision">Squares across the longer side</label><span class="val" id="precisionVal">60</span></div>
-            <input type="range" id="precision" min="10" max="300" step="1" value="60">
-            <p class="hint" id="gridHint">Higher means more detail and more shapes.</p>
-          </div>
-          <div class="field">
-            <div class="row"><label for="colorp">Color matching</label><span class="val" id="colorpVal">80</span></div>
-            <input type="range" id="colorp" min="1" max="100" step="1" value="80">
-            <p class="hint">100 merges only identical colors. Lower values merge similar neighbors into bigger rectangles.</p>
-          </div>
-        </div>
-
-        <div class="field">
-          <label class="check"><input type="checkbox" id="rectOnly"> Rectangles only</label>
-          <p class="hint">Off, the page also picks circles, lines of different widths and triangles, placing each where it helps most.</p>
-        </div>
-        <div class="field" id="funField">
-          <label class="check"><input type="checkbox" id="funShapes"> Also use pentagons and stars</label>
-          <p class="hint">These don't make the picture more accurate. They only change the look.</p>
-        </div>
-      </section>
-
-      <section class="group">
-        <label class="switch">
-          <span><b style="font:700 15px/1.2 var(--font-head)">Remove background</b></span>
-          <input type="checkbox" id="rmbg">
-          <span class="track" aria-hidden="true"></span>
-        </label>
-        <div id="rmOptions" hidden>
-          <div class="methods" role="radiogroup" aria-label="Removal method">
-            <label class="method"><input type="radio" name="method" value="accurate" checked>
-              <b>AI, accurate</b><span>Best for photos. Downloads a 176 MB model once; your browser keeps it.</span></label>
-            <label class="method"><input type="radio" name="method" value="fast">
-              <b>AI, fast</b><span>Smaller 44 MB model. Quicker, rougher edges.</span></label>
-            <label class="method"><input type="radio" name="method" value="solid">
-              <b>Solid color</b><span>For plain one-color backgrounds. Instant, no download.</span></label>
-          </div>
-          <div class="field" id="solidField" hidden>
-            <div class="row"><label for="solidTol">Color tolerance</label><span class="val" id="solidTolVal">35</span></div>
-            <input type="range" id="solidTol" min="5" max="120" step="1" value="35">
-            <p class="hint">Raise it if shadows or a gradient are left behind.</p>
-          </div>
-          <div class="field">
-            <div class="row"><label for="edge">Edge strictness</label><span class="val" id="edgeVal">50%</span></div>
-            <input type="range" id="edge" min="10" max="90" step="1" value="50">
-            <p class="hint">How much of an edge square must be subject to be drawn. Lower keeps more.</p>
-          </div>
-          <p class="bgstatus" id="bgStatus" role="status" aria-live="polite"></p>
-          <progress id="bgProgress" max="100" value="0" hidden></progress>
-        </div>
-      </section>
-
-      <section class="group">
-        <h2>Look</h2>
-        <div class="field">
-          <div class="row"><label for="gap">Gap between squares</label><span class="val" id="gapVal">0%</span></div>
-          <input type="range" id="gap" min="0" max="40" step="1" value="0">
-        </div>
-        <div class="field">
-          <label class="check"><input type="checkbox" id="outline"> Thin white outline on each shape</label>
-        </div>
-        <div class="field row" style="align-items:center">
-          <label for="slideBg">Slide background</label>
-          <input type="color" id="slideBg" value="#ffffff">
-        </div>
-      </section>
-    </aside>
-
-    <main class="stage-wrap">
-      <div class="drop" id="drop">
-        <div>
-          <div class="tiles" id="tiles" aria-hidden="true"></div>
-          <h2>Drop an image here</h2>
-          <p>Or paste one from your clipboard. JPG, PNG, WebP and GIF work.</p>
-          <div class="actions">
-            <button class="btn primary" id="pickBtn" type="button">Choose image</button>
-            <button class="btn" id="sampleBtn" type="button">Try a sample</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="results" hidden>
-        <div class="stage">
-          <figure>
-            <div class="cap">
-              <b>Source</b>
-              <div class="seg" role="radiogroup" aria-label="Source view">
-                <label><input type="radio" name="view" value="original" checked>Original</label>
-                <label><input type="radio" name="view" value="cutout" id="viewCutout" disabled>Cutout</label>
-              </div>
-            </div>
-            <div class="frame" id="srcFrame"><canvas id="srcCv"></canvas></div>
-          </figure>
-          <figure>
-            <div class="cap"><b>Mosaic</b><small>What PowerPoint will show</small></div>
-            <div class="frame"><canvas id="mosaicCv"></canvas></div>
-          </figure>
-        </div>
-        <div class="bar">
-          <dl class="stats" id="stats"></dl>
-          <div class="dl">
-            <span class="dlmsg" id="dlMsg" role="status" aria-live="polite"></span>
-            <button class="btn primary" id="dlBtn" type="button">Download .pptx</button>
-          </div>
-        </div>
-        <p class="warn" id="warn" hidden></p>
-      </div>
-    </main>
+    <div class="actions">
+      <button class="ghost" id="rmBtn" type="button" aria-pressed="false" disabled>Remove BG</button>
+      <button class="pill" id="nextBtn" type="button" disabled>Next</button>
+    </div>
+    <p class="analyzing" id="anaText" role="status"><span>AI is analyzing your picture</span></p>
+    <p class="sub" id="anaSub" role="status" aria-live="polite"></p>
   </div>
+</section>
 
-  <footer>
-    Background removal runs on your device with the RMBG-1.4 model by BRIA AI (free for non-commercial use), loaded through Transformers.js. Slides are built with PptxGenJS. The first AI run needs an internet connection to fetch the model.
-  </footer>
-</div>
+<!-- ============ screen 2: result ============ -->
+<section class="result screen" id="sResult" hidden aria-label="Your PowerPoint">
+  <aside class="side">
+    <div class="side-head">
+      <a class="logo" href="#" id="logoSide" aria-label="img2pptx, start over"><span>img</span><b>2</b><span>pptx</span></a>
+      <button class="link" id="newBtn" type="button">New image</button>
+    </div>
+
+    <div class="side-scroll">
+      <div id="smartFields">
+        <div class="ctl">
+          <div class="ctl-row"><label for="shapesN">Shapes</label><output id="shapesVal" for="shapesN">500</output></div>
+          <input type="range" id="shapesN" min="0" max="100" step="1" value="60">
+          <p class="hint">More shapes, more detail. They go where the picture needs them.</p>
+        </div>
+        <div class="ctl">
+          <div class="ctl-row"><label for="focus">Subject focus</label><output id="focusVal" for="focus">60%</output></div>
+          <input type="range" id="focus" min="0" max="100" step="1" value="60">
+          <p class="hint">AI finds the main subject and gives it extra shapes. 0 turns the AI off.</p>
+          <p class="ctl-status" id="focusStatus" role="status" aria-live="polite"></p>
+          <div class="bar inline" id="focusSideBar" hidden><i></i></div>
+        </div>
+      </div>
+
+      <label class="toggle first"><span class="t-text"><span class="t-name">Rectangles only</span><span class="t-sub">Skip circles, lines and triangles</span></span><input type="checkbox" id="rectOnly"><span class="sw"></span></label>
+      <label class="toggle" id="funField"><span class="t-text"><span class="t-name">Pentagons and stars</span><span class="t-sub">Only changes the look, not the accuracy</span></span><input type="checkbox" id="funShapes"><span class="sw"></span></label>
+
+      <details class="more" id="bgDetails">
+        <summary>Background</summary>
+        <div class="inner">
+          <label class="toggle first"><span class="t-text"><span class="t-name">Remove background</span><span class="t-sub" id="bgSub">Cut the subject out of the picture</span></span><input type="checkbox" id="rmbg"><span class="sw"></span></label>
+          <div id="rmOptions" hidden>
+            <div class="seg grid2" role="radiogroup" aria-label="Removal method">
+              <label><input type="radio" name="method" value="auto" checked>Auto</label>
+              <label><input type="radio" name="method" value="accurate">AI accurate</label>
+              <label><input type="radio" name="method" value="fast">AI fast</label>
+              <label><input type="radio" name="method" value="solid">Solid color</label>
+            </div>
+            <p class="hint" style="margin:8px 0 14px">Auto uses the instant solid-color method on plain backgrounds and the AI model otherwise.</p>
+            <div class="ctl sm" id="solidField" hidden>
+              <div class="ctl-row"><label for="solidTol">Color tolerance</label><output id="solidTolVal" for="solidTol">35</output></div>
+              <input type="range" id="solidTol" min="5" max="120" step="1" value="35">
+              <p class="hint">Raise it if shadows or a gradient are left behind.</p>
+            </div>
+            <div class="ctl sm">
+              <div class="ctl-row"><label for="edge">Edge strictness</label><output id="edgeVal" for="edge">50%</output></div>
+              <input type="range" id="edge" min="10" max="90" step="1" value="50">
+              <p class="hint">How much of an edge block must be subject to be drawn. Lower keeps more.</p>
+            </div>
+            <p class="ctl-status" id="bgStatus" role="status" aria-live="polite"></p>
+            <div class="bar inline" id="bgSideBar" hidden><i></i></div>
+          </div>
+        </div>
+      </details>
+
+      <details class="more">
+        <summary>Look</summary>
+        <div class="inner">
+          <div class="ctl sm">
+            <div class="ctl-row"><label for="gap">Gap between shapes</label><output id="gapVal" for="gap">0%</output></div>
+            <input type="range" id="gap" min="0" max="40" step="1" value="0">
+          </div>
+          <label class="toggle"><span class="t-text"><span class="t-name">White outline</span><span class="t-sub">A thin line around every shape</span></span><input type="checkbox" id="outline"><span class="sw"></span></label>
+          <div class="colorrow"><label for="slideBg">Slide background</label><input type="color" id="slideBg" value="#ffffff"></div>
+        </div>
+      </details>
+
+      <details class="more">
+        <summary>Classic grid</summary>
+        <div class="inner">
+          <div class="seg" role="radiogroup" aria-label="Mode">
+            <label><input type="radio" name="mode" value="smart" checked>Smart</label>
+            <label><input type="radio" name="mode" value="grid">Grid</label>
+          </div>
+          <p class="hint" id="modeHint" style="margin:8px 0 14px"></p>
+          <div id="gridFields" hidden>
+            <div class="ctl sm">
+              <div class="ctl-row"><label for="precision">Squares across</label><output id="precisionVal" for="precision">60</output></div>
+              <input type="range" id="precision" min="10" max="300" step="1" value="60">
+              <p class="hint" id="gridHint">Higher means more detail and more shapes.</p>
+            </div>
+            <div class="ctl sm">
+              <div class="ctl-row"><label for="colorp">Color matching</label><output id="colorpVal" for="colorp">80</output></div>
+              <input type="range" id="colorp" min="1" max="100" step="1" value="80">
+              <p class="hint">100 merges only identical colors. Lower merges similar neighbors into bigger rectangles.</p>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div class="side-foot">
+      <p class="warn" id="warn" hidden></p>
+      <button class="pill" id="dlBtn" type="button" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span id="dlLabel">Download .pptx</span>
+      </button>
+      <p class="dlmsg" id="dlMsg" role="status" aria-live="polite"></p>
+    </div>
+  </aside>
+
+  <div class="stage">
+    <figure class="fig">
+      <div class="card"><div class="cv"><canvas id="srcCv" aria-label="Original picture"></canvas></div></div>
+      <figcaption class="cap">
+        <h2>Original</h2>
+        <div class="seg sm" role="radiogroup" aria-label="Source view">
+          <label><input type="radio" name="view" value="original" checked>Original</label>
+          <label><input type="radio" name="view" value="cutout" id="viewCutout" disabled>Cutout</label>
+        </div>
+      </figcaption>
+    </figure>
+    <figure class="fig">
+      <div class="card"><div class="cv"><canvas id="mosaicCv" aria-label="Your PowerPoint slide"></canvas></div><div class="bar" id="mosaicBar" hidden><i></i></div></div>
+      <figcaption class="cap"><h2>PowerPoint</h2><div class="stats" id="stats"></div></figcaption>
+    </figure>
+  </div>
+</section>
 
 <input type="file" id="file" accept="image/*" hidden>
+<span id="fileName" hidden></span>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Zoomed preview" hidden><button type="button" id="lbClose" aria-label="Close">×</button><img id="lbImg" alt=""></div>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
@@ -362,22 +423,48 @@ const WORK_MAX = 1600;             // longest side used for processing
 const SLIDE_LONG_SIDE_IN = 13.333; // widescreen slide width
 const EMU = 914400;
 const TF_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const screenNow = () => document.body.dataset.screen;
+
+/* ---------- progress bars (a purple fill; indeterminate when the length is unknown) ---------- */
+function makeBar(wrap) {
+  const fill = wrap.querySelector("i");
+  return {
+    show() { wrap.hidden = false; },
+    hide() { wrap.hidden = true; wrap.classList.remove("indet"); fill.style.width = "0"; },
+    set(p) { wrap.hidden = false; wrap.classList.remove("indet"); fill.style.width = Math.max(0, Math.min(1, p)) * 100 + "%"; },
+    indet() { wrap.hidden = false; wrap.classList.add("indet"); fill.style.width = ""; },
+  };
+}
+const cardBar = makeBar($("cardBar")), bgSideBar = makeBar($("bgSideBar")), focusSideBar = makeBar($("focusSideBar")), mosaicBar = makeBar($("mosaicBar"));
+// the engine talks to bars like <progress> elements (hidden, value, removeAttribute); this maps that onto the bars above
+class BarProxy {
+  constructor(pick) { this.pick = pick; }
+  set hidden(v) { const b = this.pick(); if (v) b.hide(); else b.show(); }
+  set value(p) { if (p <= 0) this.pick().indet(); else this.pick().set(p / 100); }
+  removeAttribute() { this.pick().indet(); }
+}
 
 const el = {
-  file: $("file"), drop: $("drop"), results: $("results"), fileName: $("fileName"),
+  file: $("file"), drop: $("drop"), sUpload: $("sUpload"), sResult: $("sResult"), fileName: $("fileName"),
+  stageCv: $("stageCv"), dropTitle: $("dropTitle"), pickBtn: $("pickBtn"), sampleBtn: $("sampleBtn"), changeBtn: $("changeBtn"),
+  rmBtn: $("rmBtn"), nextBtn: $("nextBtn"), anaText: $("anaText"), anaSub: $("anaSub"), newBtn: $("newBtn"),
   precision: $("precision"), precisionVal: $("precisionVal"), gridHint: $("gridHint"),
   colorp: $("colorp"), colorpVal: $("colorpVal"),
-  rmbg: $("rmbg"), rmOptions: $("rmOptions"), solidField: $("solidField"),
+  rmbg: $("rmbg"), rmOptions: $("rmOptions"), solidField: $("solidField"), bgSub: $("bgSub"), bgDetails: $("bgDetails"),
   solidTol: $("solidTol"), solidTolVal: $("solidTolVal"),
-  edge: $("edge"), edgeVal: $("edgeVal"), bgStatus: $("bgStatus"), bgProgress: $("bgProgress"),
+  edge: $("edge"), edgeVal: $("edgeVal"), bgStatus: $("bgStatus"),
   gap: $("gap"), gapVal: $("gapVal"), outline: $("outline"), slideBg: $("slideBg"),
-  srcCv: $("srcCv"), srcFrame: $("srcFrame"), mosaicCv: $("mosaicCv"),
+  srcCv: $("srcCv"), mosaicCv: $("mosaicCv"),
   viewCutout: $("viewCutout"), stats: $("stats"), warn: $("warn"),
-  dlBtn: $("dlBtn"), dlMsg: $("dlMsg"),
+  dlBtn: $("dlBtn"), dlMsg: $("dlMsg"), dlLabel: $("dlLabel"),
   rectOnly: $("rectOnly"), funShapes: $("funShapes"), funField: $("funField"), modeHint: $("modeHint"), smartFields: $("smartFields"), gridFields: $("gridFields"),
   shapesN: $("shapesN"), shapesVal: $("shapesVal"), focus: $("focus"), focusVal: $("focusVal"),
-  focusStatus: $("focusStatus"), focusBar: $("focusBar"),
+  focusStatus: $("focusStatus"), toast: $("toast"), lightbox: $("lightbox"), lbImg: $("lbImg"), lbClose: $("lbClose"),
 };
+const pickBar = (side) => () => (screenNow() === "result" ? side : cardBar);
+el.bgProgress = new BarProxy(pickBar(bgSideBar));
+el.focusBar = new BarProxy(pickBar(focusSideBar));
 
 const S = {
   work: null,        // { w, h, canvas, data: ImageData }
@@ -386,107 +473,65 @@ const S = {
   alpha: null,       // Uint8ClampedArray (w*h) or null
   masks: {},         // cache: key -> alpha array
   token: 0,
-  grid: null,        // { cols, rows, rects }
   view: "original",
-  ovGen: 0, ovTimer: null, ovRunning: false, ovPromise: Promise.resolve(),
+  ovGen: 0, ovTimer: null, ovRunning: false, ovProg: null, ovPromise: Promise.resolve(),
+  autoMethod: "accurate", bgError: null, focusErr: null, rmPromise: Promise.resolve(), analyzing: false,
 };
 
-/* ------------------------------------------------------------ empty state tiles */
-(function tiles() {
-  const pal = ["#2754de", "#f2b705", "#e4572e", "#2aa876", "#7b5cd6", "#1c2633", "#8fb4ff", "#f6d77a"];
-  const box = $("tiles");
-  let html = "";
-  for (let i = 0; i < 32; i++) {
-    const c = pal[(i * 5 + (i >> 3) * 3) % pal.length];
-    html += `<i style="background:${c};opacity:${0.35 + ((i * 37) % 65) / 100}"></i>`;
-  }
-  box.innerHTML = html;
-})();
-
-/* ------------------------------------------------------------------ loading */
-function pickFile() { el.file.click(); }
-$("pickBtn").addEventListener("click", pickFile);
-$("changeBtn").addEventListener("click", pickFile);
-el.file.addEventListener("change", () => { if (el.file.files[0]) loadBlob(el.file.files[0], el.file.files[0].name); el.file.value = ""; });
-
-["dragenter", "dragover"].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); el.drop.classList.add("over"); }));
-["dragleave", "drop"].forEach((t) => window.addEventListener(t, (e) => { e.preventDefault(); el.drop.classList.remove("over"); }));
-window.addEventListener("drop", (e) => {
-  const f = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/")) || e.dataTransfer?.files?.[0];
-  if (f) loadBlob(f, f.name);
-});
-window.addEventListener("paste", (e) => {
-  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-  if (item) loadBlob(item.getAsFile(), "pasted-image");
-});
-
-$("sampleBtn").addEventListener("click", async () => {
-  const c = document.createElement("canvas");
-  c.width = 960; c.height = 640;
-  const x = c.getContext("2d");
-  const sky = x.createLinearGradient(0, 0, 0, 430);
-  sky.addColorStop(0, "#3f7de0"); sky.addColorStop(1, "#bfe0f0");
-  x.fillStyle = sky; x.fillRect(0, 0, 960, 640);
-  x.fillStyle = "#ffd23f"; x.beginPath(); x.arc(740, 150, 80, 0, 7); x.fill();
-  x.fillStyle = "#6b5a4d"; x.beginPath(); x.moveTo(60, 440); x.lineTo(330, 140); x.lineTo(610, 440); x.fill();
-  x.fillStyle = "#f4f6f8"; x.beginPath(); x.moveTo(330, 140); x.lineTo(268, 213); x.lineTo(310, 200); x.lineTo(335, 228); x.lineTo(372, 196); x.lineTo(398, 215); x.fill();
-  x.fillStyle = "#4f8a4b"; x.beginPath(); x.moveTo(0, 470); x.quadraticCurveTo(300, 380, 600, 450); x.quadraticCurveTo(800, 490, 960, 430); x.lineTo(960, 640); x.lineTo(0, 640); x.fill();
-  x.fillStyle = "#3a6f3d"; x.fillRect(0, 560, 960, 80);
-  x.fillStyle = "#c8553d"; x.fillRect(700, 400, 110, 80); x.fillStyle = "#7a2f23"; x.beginPath(); x.moveTo(690, 400); x.lineTo(755, 345); x.lineTo(820, 400); x.fill();
-  x.fillStyle = "#ffe9a8"; x.fillRect(740, 425, 24, 30);
-  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
-  loadBlob(blob, "sample");
-});
-
-async function loadBlob(blob, name) {
-  let bmp;
-  try {
-    bmp = await createImageBitmap(blob);
-  } catch (err) {
-    alert("This browser can't open that file. Use a JPG, PNG, WebP or GIF. For HEIC photos, export a JPG first.");
-    return;
-  }
-  const token = ++S.token;
-  const scale = Math.min(1, WORK_MAX / Math.max(bmp.width, bmp.height));
-  const w = Math.max(1, Math.round(bmp.width * scale));
-  const h = Math.max(1, Math.round(bmp.height * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(bmp, 0, 0, w, h);
-  const data = ctx.getImageData(0, 0, w, h);
-  let hasAlpha = false;
-  for (let i = 3; i < data.data.length; i += 4 * 7) { if (data.data[i] < 250) { hasAlpha = true; break; } }
-  S.work = { w, h, canvas, data };
-  S.hasAlpha = hasAlpha;
-  S.name = (name || "image").replace(/\.[^.]+$/, "") || "image";
-  S.alpha = null; S.masks = {};
-  S.an = null; S.focus = null; S.maskJobs = {}; S.maskUI = {};
-  S.view = "original";
-  document.querySelector('input[name=view][value=original]').checked = true;
-  el.fileName.textContent = name || "image";
-  el.drop.hidden = true; el.results.hidden = false;
-  el.dlMsg.textContent = "";
-  await refreshMask(token);
-  schedule();
-  refreshFocus(token).then(schedule);
+/* ---------- small helpers: status text, toast ---------- */
+function say(node, msg, isErr) { node.textContent = msg; node.classList.toggle("err", !!isErr); }
+function setStatus(msg, isErr = false) {
+  say(el.bgStatus, msg, isErr);
+  if (screenNow() === "upload") say(el.anaSub, msg, isErr);
+}
+const bgUI = { bar: el.bgProgress, say: (m, err) => setStatus(m, err) };
+const focusUI = {
+  bar: el.focusBar,
+  say: (m, err = false) => {
+    say(el.focusStatus, m, err); S.focusErr = err ? m : null;
+    if (screenNow() === "upload") say(el.anaSub, m, err);
+  },
+};
+let toastTimer;
+function toast(msg, ms = 5500) {
+  el.toast.textContent = msg; el.toast.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.toast.classList.remove("show"), ms);
 }
 
+
 /* --------------------------------------------------------- background masks */
-function methodValue() { return document.querySelector("input[name=method]:checked").value; }
-function setStatus(msg, isErr = false) { el.bgStatus.textContent = msg; el.bgStatus.classList.toggle("err", isErr); }
+function methodValue() {
+  const v = document.querySelector("input[name=method]:checked").value;
+  return v === "auto" ? S.autoMethod : v;
+}
+
+// is the picture's edge one plain color? then the instant solid-color method is the right tool
+function detectSolidBg() {
+  if (S.hasAlpha) return false;
+  const { aw, ah, rgba } = analysis();
+  const px = (x, y) => (y * aw + x) * 4, border = [];
+  for (let x = 0; x < aw; x++) { border.push(px(x, 0), px(x, ah - 1)); }
+  for (let y = 0; y < ah; y++) { border.push(px(0, y), px(aw - 1, y)); }
+  const med = (c) => { const a = border.map((i) => rgba[i + c]).sort((p, q) => p - q); return a[a.length >> 1]; };
+  const R = med(0), G = med(1), B = med(2);
+  let near = 0;
+  for (const i of border) { const d = Math.hypot(rgba[i] - R, rgba[i + 1] - G, rgba[i + 2] - B); if (d <= 30) near++; }
+  return near / border.length >= 0.93;
+}
 
 async function refreshMask(token = S.token) {
   if (!S.work) return;
+  S.bgError = null;
   el.viewCutout.disabled = true;
-  if (!el.rmbg.checked) { S.alpha = null; setStatus(""); el.bgProgress.hidden = true; if (S.view === "cutout") S.view = "original"; document.querySelector("input[name=view][value=original]").checked = true; drawSource(); return; }
-
+  if (!el.rmbg.checked) {
+    S.alpha = null; setStatus(""); el.bgProgress.hidden = true;
+    if (S.view === "cutout") S.view = "original";
+    document.querySelector("input[name=view][value=original]").checked = true;
+    drawSource(); return;
+  }
   if (S.hasAlpha) {
-    const px = S.work.data.data, n = S.work.w * S.work.h, a = new Uint8ClampedArray(n);
-    for (let i = 0; i < n; i++) a[i] = px[i * 4 + 3];
-    S.alpha = a;
-    setStatus("This image already has a transparent background, so that is used.");
+    S.alpha = ownAlpha();
+    setStatus("This picture already has a transparent background, so that is used.");
   } else {
     const m = methodValue();
     try {
@@ -494,23 +539,24 @@ async function refreshMask(token = S.token) {
         const key = "solid:" + el.solidTol.value;
         S.masks[key] = S.masks[key] || solidMask(+el.solidTol.value);
         S.alpha = S.masks[key];
-        setStatus("Removed the background by flood-filling in from the edges.");
+        setStatus("Plain background found. Removed instantly.");
       } else {
         if (!S.masks[m]) {
-          setStatus("Preparing the model…");
+          setStatus("Preparing the AI model…");
           el.bgProgress.hidden = false; el.bgProgress.value = 0;
           const result = await maskJob(m, token, bgUI);
           if (token !== S.token) return;
           S.masks[m] = result;
         }
         S.alpha = S.masks[m];
-        setStatus("Subject found. Check the Cutout view to see how clean the edges are.");
+        setStatus("Subject found. Check the cutout to see how clean the edges are.");
       }
     } catch (err) {
       console.error(err);
       if (token !== S.token) return;
       S.alpha = null;
-      setStatus("Couldn't run the AI model (" + (err && err.message ? err.message : "unknown error") + "). Check your internet connection and try again, or use Solid color.", true);
+      S.bgError = "Couldn't load the AI model. Check your internet connection and try again, or pick Solid color under Background for plain backgrounds.";
+      setStatus("", false);
     } finally {
       el.bgProgress.hidden = true;
     }
@@ -606,8 +652,6 @@ async function getModel(kind, onProgress) {
   return (models[kind] = { tf, model, processor });
 }
 
-const bgUI = { bar: el.bgProgress, say: (m, err) => setStatus(m, err) };
-const focusUI = { bar: el.focusBar, say: (m, err = false) => { el.focusStatus.textContent = m; el.focusStatus.classList.toggle("err", err); } };
 // one model run per image and model, shared by background removal and subject focus
 function maskJob(kind, token, ui) {
   (S.maskUI[kind] = S.maskUI[kind] || []).includes(ui) || S.maskUI[kind].push(ui);
@@ -786,13 +830,13 @@ const budgetNow = () => Math.round(20 * Math.pow(200, +el.shapesN.value / 100));
    { W, H, unit, shapes: [[x0, y0, x1, y1, R, G, B, kind]], tris, items, count }
    kind "r" is a rectangle; TL / TR / BL / BR is a right triangle with its right angle in that corner. */
 function update() {
-  if (!S.work) return;
+  if (!S.work || screenNow() !== "result") return;
   el.gapVal.textContent = el.gap.value + "%";
   el.edgeVal.textContent = el.edge.value + "%";
   el.solidTolVal.textContent = el.solidTol.value;
   el.shapesVal.textContent = budgetNow().toLocaleString();
   el.focusVal.textContent = el.focus.value + "%";
-  if (modeNow() === "smart") updateSmart(); else { S.ovGen++; clearTimeout(S.ovTimer); S.ovRunning = false; updateGrid(); }
+  if (modeNow() === "smart") updateSmart(); else { S.ovGen++; clearTimeout(S.ovTimer); S.ovRunning = false; S.ovProg = null; S.ovPromise = Promise.resolve(); updateGrid(); }
   drawMosaic();
   drawStats();
 }
@@ -809,7 +853,7 @@ function updateGrid() {
   const delta = Math.round(100 * (1 - shapes.length / Math.max(1, covered)));
   const items = [
     ["Grid", `${cols} × ${rows} (${total.toLocaleString()} squares)`],
-    ["Shapes in the file", `${shapes.length.toLocaleString()} (${delta >= 0 ? delta + "% fewer" : -delta + "% more"}${tris ? `, ${tris.toLocaleString()} triangles` : ""})`],
+    ["Shapes", `${shapes.length.toLocaleString()} (${delta >= 0 ? delta + "% fewer" : -delta + "% more"}${tris ? `, ${tris.toLocaleString()} triangles` : ""})`],
   ];
   if (el.rmbg.checked && S.alpha) items.push(["Background removed", `${Math.round((100 * (total - covered)) / total)}% of squares`]);
   S.out = { W: cols, H: rows, unit: 1, tris, items, count: shapes.length,
@@ -1176,11 +1220,9 @@ function composeSmart(base, job, removing, coverage, focusA, pending) {
   if (base.tris) parts.push(`${base.tris.toLocaleString()} triangles`);
   if (job) for (const [k, v] of Object.entries(job.counts)) parts.push(`${v.toLocaleString()} ${OV_NAMES[k]}`);
   const items = [
-    ["Shapes in the file", `${shapes.length.toLocaleString()}${parts.length ? ` (${parts.join(", ")})` : ""}`],
-    ["Detail", focusA ? "Extra on the subject" : "Even across the picture"],
+    ["Shapes", `${shapes.length.toLocaleString()}${parts.length ? ` (${parts.join(", ")})` : ""}`],
   ];
   if (removing) items.push(["Background removed", `${Math.round(100 * (1 - coverage))}% of the picture`]);
-  if (pending) items.push(["Adding extra shapes", `${job.shapes.length} of ${job.target}…`]);
   return { shapes, items, count: shapes.length };
 }
 
@@ -1197,13 +1239,13 @@ function updateSmart() {
   const unit = Math.max(an.aw, an.ah) / 50;
   const c0 = composeSmart(base, null, removing, base.coverage, focusA, false);
   S.out = { W: an.aw, H: an.ah, unit, tris: base.tris, ...c0 };
-  S.ovRunning = false;
+  S.ovRunning = false; S.ovProg = null;
   const gen = ++S.ovGen;
   clearTimeout(S.ovTimer);
   S.ovPromise = Promise.resolve();
   if (nOv === 0) return;
   // the blocks show right away; the extra shapes are fitted in the background after the sliders settle
-  S.ovRunning = true;
+  S.ovRunning = true; S.ovProg = 0;
   S.ovPromise = new Promise((resolve) => {
     S.ovTimer = setTimeout(() => {
       if (gen !== S.ovGen) return resolve();
@@ -1216,6 +1258,7 @@ function updateSmart() {
         const now = performance.now();
         if (done || now - lastDraw > 140) {
           lastDraw = now;
+          S.ovProg = done ? null : job.shapes.length / job.target;
           S.out = { W: an.aw, H: an.ah, unit, tris: base.tris, ...composeSmart(base, job, removing, base.coverage, focusA, !done) };
           drawMosaic(); drawStats();
         }
@@ -1242,7 +1285,7 @@ async function refreshFocus(token = S.token) {
   } catch (err) {
     console.error(err);
     if (token !== S.token) return;
-    focusUI.say("Couldn't run the AI model (" + (err && err.message ? err.message : "unknown error") + "). Using even detail instead. Check your connection, then nudge the slider to retry.", true);
+    focusUI.say("The AI model couldn't load, so detail is spread evenly. Check your connection, then move the slider to retry.", true);
   } finally { el.focusBar.hidden = true; }
 }
 
@@ -1293,30 +1336,31 @@ function drawMosaic() {
 
 function drawStats() {
   const { items, count } = S.out;
-  el.stats.innerHTML = items.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  el.stats.innerHTML = items.map(([k, v]) => `<span class="chip"><span>${k}</span><b>${v}</b></span>`).join("");
+  if (S.ovProg == null) mosaicBar.hide(); else mosaicBar.set(S.ovProg);
   if (count > 15000) {
     el.warn.hidden = false;
     el.warn.textContent = "That's a lot of shapes. PowerPoint may open it slowly. Lower the number of shapes.";
   } else el.warn.hidden = true;
 }
 
+
 /* ------------------------------------------------------------- source panel */
-function drawSource() {
-  if (!S.work) return;
+function paintCanvas(cv, cut) {
   const { w, h, canvas, data } = S.work;
-  const cv = el.srcCv;
   cv.width = w; cv.height = h;
   const x = cv.getContext("2d");
-  const cut = S.view === "cutout" && S.alpha;
-  el.srcFrame.classList.toggle("checker", !!cut || (S.hasAlpha && S.view === "original"));
   if (cut) {
     const copy = new ImageData(new Uint8ClampedArray(data.data), w, h);
     for (let i = 0; i < w * h; i++) copy.data[i * 4 + 3] = S.alpha[i];
     x.putImageData(copy, 0, 0);
-  } else {
-    x.clearRect(0, 0, w, h);
-    x.drawImage(canvas, 0, 0);
-  }
+  } else { x.clearRect(0, 0, w, h); x.drawImage(canvas, 0, 0); }
+}
+function drawSource() {
+  if (!S.work) return;
+  const removed = !!(S.alpha && el.rmbg.checked);
+  paintCanvas(el.stageCv, removed);                         // the upload screen shows the cutout once the background is gone
+  paintCanvas(el.srcCv, removed && S.view === "cutout");    // the result screen follows the Original / Cutout switch
 }
 function setView(v) {
   S.view = v;
@@ -1325,7 +1369,146 @@ function setView(v) {
 }
 document.querySelectorAll("input[name=view]").forEach((r) => r.addEventListener("change", () => setView(r.value)));
 
+/* ------------------------------------------------------------ screens + phases */
+function show(name) {
+  document.body.dataset.screen = name;
+  el.sUpload.hidden = name !== "upload";
+  el.sResult.hidden = name !== "result";
+  window.scrollTo(0, 0);
+}
+function setPhase(p) {
+  el.sUpload.dataset.phase = p;
+  const ready = p === "ready" || p === "removed";
+  el.rmBtn.disabled = !ready;
+  el.rmBtn.setAttribute("aria-pressed", p === "removed" ? "true" : "false");
+  el.rmBtn.textContent = p === "removing" ? "Removing…" : "Remove BG";
+  el.nextBtn.disabled = !(ready || p === "removing");
+  el.pickBtn.disabled = p !== "empty";
+  el.dropTitle.textContent = p === "reading" ? "Reading your image…" : "Upload an image";
+  if (p === "empty" || p === "ready" || p === "removed") { el.anaSub.textContent = ""; el.anaSub.classList.remove("err"); }
+}
+
+/* ------------------------------------------------------------------ loading */
+async function loadBlob(blob, name) {
+  if (S.analyzing) return;
+  const token = ++S.token;
+  S.ovGen++; clearTimeout(S.ovTimer); S.ovRunning = false; S.ovProg = null; S.ovPromise = Promise.resolve();
+  show("upload"); setPhase("reading"); cardBar.set(0.12);
+  await sleep(40);
+  let bmp;
+  try { bmp = await createImageBitmap(blob); }
+  catch (err) {
+    cardBar.hide(); setPhase(S.work ? "ready" : "empty");
+    toast("This browser can't open that file. Use a JPG, PNG, WebP or GIF. For HEIC photos, export a JPG first.");
+    return;
+  }
+  cardBar.set(0.5); await sleep(40);
+  const scale = Math.min(1, WORK_MAX / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * scale)), h = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h);
+  let hasAlpha = false;
+  for (let i = 3; i < data.data.length; i += 4 * 7) { if (data.data[i] < 250) { hasAlpha = true; break; } }
+  cardBar.set(0.85); await sleep(40);
+  if (token !== S.token) return;
+  S.work = { w, h, canvas, data }; S.hasAlpha = hasAlpha;
+  S.name = (name || "image").replace(/\.[^.]+$/, "") || "image";
+  S.alpha = null; S.masks = {}; S.an = null; S.focus = null; S.maskJobs = {}; S.maskUI = {}; S.out = null;
+  S.view = "original"; S.focusErr = null; S.bgError = null;
+  document.querySelector("input[name=view][value=original]").checked = true;
+  el.rmbg.checked = false; el.rmOptions.hidden = true; el.viewCutout.disabled = true;
+  el.fileName.textContent = name || "image"; el.dlBtn.disabled = true; el.dlMsg.textContent = "";
+  S.autoMethod = detectSolidBg() ? "solid" : "accurate";
+  drawSource();
+  cardBar.set(1); await sleep(260); cardBar.hide();
+  setPhase("ready");
+}
+
+/* ------------------------------------------------------------ remove background */
+async function setRemoveBg(on) {
+  if (!S.work) { el.rmbg.checked = false; return; }
+  const token = S.token, onUpload = screenNow() === "upload", t0 = performance.now();
+  el.rmbg.checked = on; el.rmOptions.hidden = !on;
+  el.solidField.hidden = methodValue() !== "solid";
+  if (onUpload) setPhase(on ? "removing" : "ready");
+  if (on && onUpload) cardBar.set(0.12);
+  S.rmPromise = (async () => {
+    await refreshMask(token);
+    if (token !== S.token) return;
+    if (on && !S.alpha) {   // it failed: switch back off and say why
+      el.rmbg.checked = false; el.rmOptions.hidden = true;
+      toast(S.bgError || "Couldn't remove the background.");
+      await refreshMask(token);
+    } else if (on && onUpload) {      // give the progress bar a moment so the change feels deliberate
+      cardBar.set(0.35);
+      const wait = 700 - (performance.now() - t0);
+      if (wait > 0) { await sleep(wait * 0.55); cardBar.set(0.8); await sleep(wait * 0.45); }
+      cardBar.set(1); await sleep(180);
+    }
+  })();
+  await S.rmPromise;
+  if (token !== S.token) return;
+  cardBar.hide();
+  const removed = !!(el.rmbg.checked && S.alpha);
+  if (onUpload && screenNow() === "upload") setPhase(removed ? "removed" : "ready");
+  if (screenNow() === "result") { if (removed) setView("cutout"); schedule(); }
+}
+
+/* ------------------------------------------------------------------ analyze */
+async function goAnalyze() {
+  if (!S.work || S.analyzing) return;
+  S.analyzing = true;
+  const token = S.token, t0 = performance.now();
+  setPhase("analyzing"); cardBar.indet();
+  try {
+    await S.rmPromise;                 // let a running background removal finish first
+    if (token !== S.token) return;
+    await refreshFocus(token);         // the AI finds the subject (a model download shows as progress)
+  } catch (err) { console.error(err); }
+  if (token !== S.token) { S.analyzing = false; return; }
+  const failed = S.focusErr;
+  cardBar.set(1);
+  const wait = 1100 - (performance.now() - t0);
+  if (wait > 0) await sleep(wait);
+  S.analyzing = false;
+  if (token !== S.token) return;
+  cardBar.hide();
+  enterResult();
+  if (failed) toast("The AI model couldn't load, so detail is spread evenly. Check your connection, then nudge Subject focus to try again.");
+}
+
+function enterResult() {
+  show("result");
+  syncMode();
+  el.rmOptions.hidden = !el.rmbg.checked;
+  el.solidField.hidden = methodValue() !== "solid";
+  if (S.alpha && el.rmbg.checked) { S.view = "cutout"; document.querySelector("input[name=view][value=cutout]").checked = true; }
+  drawSource();
+  update();
+  el.dlBtn.disabled = false;
+  paintAllRanges();
+}
+
+function resetAll() {
+  S.token++; S.ovGen++; clearTimeout(S.ovTimer); S.ovRunning = false; S.ovProg = null; S.ovPromise = Promise.resolve(); S.analyzing = false;
+  S.work = null; S.alpha = null; S.masks = {}; S.an = null; S.focus = null; S.out = null; S.maskJobs = {}; S.maskUI = {};
+  el.rmbg.checked = false; el.rmOptions.hidden = true;
+  cardBar.hide(); mosaicBar.hide();
+  show("upload"); setPhase("empty");
+}
+
 /* ----------------------------------------------------------------- controls */
+function paintRange(e) {
+  const min = +e.min || 0, max = +e.max || 100;
+  e.style.setProperty("--p", ((e.value - min) / (max - min)) * 100 + "%");
+}
+function paintAllRanges() { document.querySelectorAll("input[type=range]").forEach(paintRange); }
+document.querySelectorAll("input[type=range]").forEach((r) => r.addEventListener("input", () => paintRange(r)));
+
 ["precision", "colorp", "gap", "edge", "slideBg", "shapesN", "focus"].forEach((id) => el[id].addEventListener("input", schedule));
 el.focus.addEventListener("change", () => { if (!S.focus) refreshFocus().then(schedule); });
 const MODE_HINTS = {
@@ -1340,37 +1523,97 @@ function syncMode() {
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => {
   syncMode(); schedule(); if (modeNow() === "smart") refreshFocus().then(schedule);
 }));
-syncMode();
-
 el.rectOnly.addEventListener("change", schedule);
 el.funShapes.addEventListener("change", schedule);
 el.outline.addEventListener("change", schedule);
 
-el.rmbg.addEventListener("change", async () => {
-  el.rmOptions.hidden = !el.rmbg.checked;
-  await refreshMask(); schedule();
-  if (S.alpha && el.rmbg.checked) setView("cutout");
-});
-document.querySelectorAll("input[name=method]").forEach((r) => r.addEventListener("change", async () => {
+el.rmbg.addEventListener("change", () => setRemoveBg(el.rmbg.checked));
+document.querySelectorAll("input[name=method]").forEach((r) => r.addEventListener("change", () => {
   el.solidField.hidden = methodValue() !== "solid";
-  await refreshMask(); schedule();
-  if (S.alpha && el.rmbg.checked) setView("cutout");
+  if (el.rmbg.checked) setRemoveBg(true);
 }));
 let solidTimer;
 el.solidTol.addEventListener("input", () => {
-  el.solidTolVal.textContent = el.solidTol.value;
   clearTimeout(solidTimer);
   solidTimer = setTimeout(async () => { await refreshMask(); schedule(); }, 120);
 });
+
+/* upload screen buttons */
+el.rmBtn.addEventListener("click", () => setRemoveBg(!el.rmbg.checked));
+el.nextBtn.addEventListener("click", goAnalyze);
+el.pickBtn.addEventListener("click", () => el.file.click());
+el.changeBtn.addEventListener("click", () => el.file.click());
+el.newBtn.addEventListener("click", resetAll);
+for (const id of ["logoTop", "logoSide"]) $(id).addEventListener("click", (e) => { e.preventDefault(); if (!S.analyzing) resetAll(); });
+el.file.addEventListener("change", () => { if (el.file.files[0]) loadBlob(el.file.files[0], el.file.files[0].name); el.file.value = ""; });
+
+/* drag, drop and paste work anywhere on the page */
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+window.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; el.drop.classList.add("over"); });
+window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("dragleave", (e) => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) el.drop.classList.remove("over"); });
+window.addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; el.drop.classList.remove("over");
+  const f = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith("image/")) || e.dataTransfer?.files?.[0];
+  if (f) loadBlob(f, f.name);
+});
+window.addEventListener("paste", (e) => {
+  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+  if (item) loadBlob(item.getAsFile(), "pasted-image");
+});
+
+el.sampleBtn.addEventListener("click", async () => {
+  const c = document.createElement("canvas");
+  c.width = 960; c.height = 640;
+  const x = c.getContext("2d");
+  const sky = x.createLinearGradient(0, 0, 0, 430);
+  sky.addColorStop(0, "#3f7de0"); sky.addColorStop(1, "#bfe0f0");
+  x.fillStyle = sky; x.fillRect(0, 0, 960, 640);
+  x.fillStyle = "#ffd23f"; x.beginPath(); x.arc(740, 150, 80, 0, 7); x.fill();
+  x.fillStyle = "#6b5a4d"; x.beginPath(); x.moveTo(60, 440); x.lineTo(330, 140); x.lineTo(610, 440); x.fill();
+  x.fillStyle = "#f4f6f8"; x.beginPath(); x.moveTo(330, 140); x.lineTo(268, 213); x.lineTo(310, 200); x.lineTo(335, 228); x.lineTo(372, 196); x.lineTo(398, 215); x.fill();
+  x.fillStyle = "#4f8a4b"; x.beginPath(); x.moveTo(0, 470); x.quadraticCurveTo(300, 380, 600, 450); x.quadraticCurveTo(800, 490, 960, 430); x.lineTo(960, 640); x.lineTo(0, 640); x.fill();
+  x.fillStyle = "#3a6f3d"; x.fillRect(0, 560, 960, 80);
+  x.fillStyle = "#c8553d"; x.fillRect(700, 400, 110, 80); x.fillStyle = "#7a2f23"; x.beginPath(); x.moveTo(690, 400); x.lineTo(755, 345); x.lineTo(820, 400); x.fill();
+  x.fillStyle = "#ffe9a8"; x.fillRect(740, 425, 24, 30);
+  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+  loadBlob(blob, "sample");
+});
+
+/* click a preview to see it large */
+function openLightbox(cv) {
+  if (!cv.width) return;
+  el.lbImg.src = cv.toDataURL("image/png"); el.lbImg.alt = cv.getAttribute("aria-label") || "";
+  S.lbFrom = document.activeElement; el.lightbox.hidden = false; el.lbClose.focus();
+}
+function closeLightbox() { el.lightbox.hidden = true; el.lbImg.removeAttribute("src"); if (S.lbFrom && S.lbFrom.focus) S.lbFrom.focus(); }
+for (const cv of [el.srcCv, el.mosaicCv]) {
+  cv.tabIndex = 0; cv.setAttribute("role", "button");
+  cv.addEventListener("click", () => openLightbox(cv));
+  cv.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLightbox(cv); } });
+}
+el.lbClose.addEventListener("click", closeLightbox);
+el.lightbox.addEventListener("click", (e) => { if (e.target === el.lightbox) closeLightbox(); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.lightbox.hidden) closeLightbox(); });
+
+function flashSaved(fileName) {
+  el.dlLabel.textContent = "Saved ✓";
+  setTimeout(() => { el.dlLabel.textContent = "Download .pptx"; }, 2600);
+  el.dlMsg.textContent = fileName;
+}
+
+syncMode();
+paintAllRanges();
+setPhase("empty");
 
 /* ------------------------------------------------------------------ download */
 el.dlBtn.addEventListener("click", async () => {
   if (!S.out) return;
   if (typeof PptxGenJS === "undefined") { el.dlMsg.textContent = "The PowerPoint library didn't load. Check your connection and reload."; return; }
-  el.dlBtn.disabled = true; el.dlMsg.textContent = S.ovRunning ? "Finishing the extra shapes…" : "Building…";
+  el.dlBtn.disabled = true; el.dlLabel.textContent = "Building…"; el.dlMsg.textContent = S.ovRunning ? "Finishing the extra shapes…" : "";
   await S.ovPromise;           // wait for the background fitting, if it is still running
   await new Promise((r) => setTimeout(r, 30));
-  el.dlMsg.textContent = "Building…";
   try {
     const { W, H, unit, shapes } = S.out;
     // whole-number EMU per unit, so neighboring shapes meet exactly with no hairlines
@@ -1420,12 +1663,13 @@ el.dlBtn.addEventListener("click", async () => {
     }
     const fileName = `${S.name}_mosaic.pptx`;
     await pptx.writeFile({ fileName });
-    el.dlMsg.textContent = `Saved ${fileName}`;
+    flashSaved(fileName);
   } catch (err) {
     console.error(err);
-    el.dlMsg.textContent = "Something went wrong building the file. Try fewer shapes.";
+    el.dlLabel.textContent = "Download .pptx"; el.dlMsg.textContent = "Something went wrong building the file. Try fewer shapes.";
   } finally {
     el.dlBtn.disabled = false;
+    if (el.dlLabel.textContent === "Building…") el.dlLabel.textContent = "Download .pptx";
   }
 });
 
